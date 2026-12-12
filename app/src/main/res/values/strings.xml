@@ -293,6 +293,7 @@
     <string name="part_tap_again">Tap the map to pick another part</string>
     <string name="part_none">The trip does not go between these two points. Tap the map to pick again.</string>
     <string name="part_show">Show stats</string>
+    <string name="part_fine_tune">Drag either end to fine-tune the part</string>
 
     <string name="detail_deleted">Trip deleted</string>
     <string name="detail_trimmed">Trip trimmed</string>

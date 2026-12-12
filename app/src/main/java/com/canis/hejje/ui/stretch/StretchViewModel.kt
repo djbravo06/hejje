@@ -31,6 +31,10 @@ data class StretchState(
     /** A short message for the last tap, e.g. that it was not on a road you drove. */
     val message: Int? = null,
     val fromTrip: Long? = null,
+    /** Part of one trip: when the trip starts and ends (epoch ms), the range the part can be fine-tuned in. */
+    val span: Pair<Long, Long>? = null,
+    /** The range the fine-tune slider covers: the picked part with room either side, within the trip. */
+    val window: Pair<Long, Long>? = null,
 )
 
 /**
@@ -57,7 +61,8 @@ class StretchViewModel(private val container: AppContainer, fromTrip: Long?, pri
                 lines to (focus?.let(::draw) ?: loaded.take(FRAME_TRIPS).flatMap(::draw))
             }
             tracks = loaded
-            _state.update { it.copy(loading = false, lines = lines, frame = frame) }
+            val span = if (onlyTrip) loaded.firstOrNull()?.let(Stretches::span) else null
+            _state.update { it.copy(loading = false, lines = lines, frame = frame, span = span) }
         }
     }
 
@@ -78,6 +83,20 @@ class StretchViewModel(private val container: AppContainer, fromTrip: Long?, pri
                 _state.update { it.copy(b = point, message = null) }
                 search()
             }
+        }
+    }
+
+    /** Part of one trip: the part set exactly to [from]..[to] (epoch ms), e.g. while dragging its ends. */
+    fun fineTune(from: Long, to: Long) {
+        val track = tracks.singleOrNull()?.takeIf { onlyTrip } ?: return
+        if (to - from < MIN_PART_MS) return
+        val pass = Stretches.slice(track, from, to) ?: return
+        val summary = Stretches.summarize(listOf(pass)) ?: return
+        _state.update {
+            it.copy(
+                a = pass.lat.first() to pass.lon.first(), b = pass.lat.last() to pass.lon.last(),
+                summary = summary, searching = false, message = null,
+            )
         }
     }
 
@@ -105,13 +124,23 @@ class StretchViewModel(private val container: AppContainer, fromTrip: Long?, pri
             // Ignore a result for points that changed meanwhile.
             _state.update {
                 if (it.a != a || it.b != b) it
-                else if (reversed && summary != null) it.copy(a = b, b = a, summary = summary, searching = false)
-                else it.copy(summary = summary, searching = false)
+                else if (reversed && summary != null) it.copy(a = b, b = a, summary = summary, searching = false, window = windowFor(summary, it.span))
+                else it.copy(summary = summary, searching = false, window = windowFor(summary, it.span))
             }
         }
     }
 
+    /** Part of one trip: the slider covers the part and as long again (at least 5 min) either side. */
+    private fun windowFor(summary: StretchSummary?, span: Pair<Long, Long>?): Pair<Long, Long>? {
+        val p = summary?.passes?.singleOrNull() ?: return null
+        val (t0, t1) = span ?: return null
+        val pad = maxOf(p.durationMs, 5 * 60_000L)
+        return maxOf(t0, p.start - pad) to minOf(t1, p.end + pad)
+    }
+
     private companion object {
         const val FRAME_TRIPS = 15
+        /** The shortest part that can be fine-tuned to. */
+        const val MIN_PART_MS = 20_000L
     }
 }

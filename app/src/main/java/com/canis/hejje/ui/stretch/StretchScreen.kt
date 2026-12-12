@@ -17,6 +17,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -127,7 +128,21 @@ fun StretchScreen(
                             f.time(p.start) + " – " + f.time(p.end), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(onClick = { haptics.confirm(); onSection(p.tripId, p.start, p.end) }, modifier = Modifier.padding(top = 16.dp)) {
+                        (state.window ?: state.span)?.let { (t0, t1) ->
+                            // Fine-tune: drag either end; the flags, the line and the figures follow.
+                            val tune = stringResource(R.string.part_fine_tune)
+                            Text(
+                                tune, style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 14.dp),
+                            )
+                            RangeSlider(
+                                value = (p.start - t0).coerceIn(0, t1 - t0).toFloat()..(p.end - t0).coerceIn(0, t1 - t0).toFloat(), valueRange = 0f..(t1 - t0).toFloat(),
+                                onValueChange = { r -> vm.fineTune(t0 + r.start.toLong(), t0 + r.endInclusive.toLong()) },
+                                onValueChangeFinished = { haptics.tick() },
+                                modifier = Modifier.semantics { contentDescription = tune },
+                            )
+                        }
+                        Button(onClick = { haptics.confirm(); onSection(p.tripId, p.start, p.end) }, modifier = Modifier.padding(top = 8.dp)) {
                             Text(stringResource(R.string.part_show))
                         }
                     }

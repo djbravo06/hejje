@@ -55,6 +55,9 @@ import com.canis.hejje.ui.components.HejjeTopBar
 import com.canis.hejje.ui.components.ScreenPadding
 import com.canis.hejje.ui.components.SectionTitle
 import com.canis.hejje.ui.components.SpeedChart
+import com.canis.hejje.ui.detail.ObdSections
+import com.canis.hejje.obd.ObdStats
+import com.canis.hejje.obd.RpmLimit
 import com.canis.hejje.ui.components.StatRow
 import com.canis.hejje.ui.components.StatTile
 import com.canis.hejje.ui.components.rememberHaptics
@@ -88,6 +91,8 @@ data class SectionState(
     val markers: List<MapMarker> = emptyList(),
     val settings: SettingsData = SettingsData(),
     val timeline: List<TimelineEntry> = emptyList(),
+    /** RPM, fuel and engine figures of the part, when the OBD adapter was connected. */
+    val obd: ObdStats? = null,
 )
 
 /** The part of one trip between [from] and [to] (epoch ms), with the same stats as a whole trip. */
@@ -121,6 +126,7 @@ class SectionViewModel(container: AppContainer, tripId: Long, from: Long, to: Lo
                     loading = false, trip = trip, stats = computed.copy(shape = shape), baro = part.any { it.data.baro },
                     chart = ChartSeries.of(part), routes = routes, markers = markers, settings = settings,
                     timeline = Timeline.of(part, computed.stops),
+                    obd = ObdStats.compute(part, RpmLimit.of(settings.maxRpm)),
                 )
             }
             _state.value = loaded ?: SectionState(loading = false, trip = trip, settings = settings)
@@ -213,6 +219,7 @@ fun SectionScreen(tripId: Long, from: Long, to: Long, onBack: () -> Unit, onTrip
                 }
             }
             item(key = "stats") { StatsSections(stats, state.baro, f) }
+            state.obd?.let { obd -> item(key = "obd") { ObdSections(obd, f) } }
         }
     }
 }

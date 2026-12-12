@@ -14,6 +14,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -384,6 +387,14 @@ class ScreensTest {
         map.performTouchInput { click(at(r.lat[early], r.lon[early])) }
         await("Show stats")
         shot("part-picked")
+        // Fine-tune: drag the start back as far as the slider goes (the part as long again before it, or 5 min, within the trip).
+        rule.onNodeWithText("Drag either end", substring = true).assertExists()
+        val before = rule.onAllNodesWithText(" – ", substring = true).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text
+        rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).onFirst().performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        rule.mainClock.advanceTimeBy(1_000)
+        val after = rule.onAllNodesWithText(" – ", substring = true).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text
+        assertTrue("start moved earlier: $before → $after", after.substringBefore(" –") < before.substringBefore(" –") || after.substringBefore(" –") == app.formatter().time(segments.first().start))
+        shot("part-fine-tuned")
         rule.onNodeWithText("Show stats").performClick()
         await("Open the whole trip")
         rule.onNodeWithText("Part of", substring = true).assertExists()

@@ -75,4 +75,35 @@ class StretchesTest {
         assertEquals(lon0, snapped!!.second, 1e-5)
         assertNull(Stretches.snap(north(500.0), lon0 + 0.01, tracks, 50.0)) // about 1 km away
     }
+
+    @Test fun slice_followsTheRouteBetweenTwoTimes() {
+        val t0 = 1_700_000_000_000L
+        val sim = DriveSim(t = t0).apply { heading = 0.0 }
+        sim.drive(600, 15f)
+        val seg = sim.segment()
+        val track = TripTrack(9, listOf(seg))
+        assertEquals(seg.start to seg.end, Stretches.span(track))
+        val p = Stretches.slice(track, t0 + 100_000, t0 + 400_000)!!
+        assertEquals(300_000L, p.durationMs)
+        // About 300 s at 15 m/s, measured along the simplified route line.
+        assertEquals(4_500.0, p.distanceM, 4_500.0 * .05)
+        assertEquals(0L, p.stoppedMs)
+        assertTrue("goes north", p.lat.last() > p.lat.first())
+        assertNull(Stretches.slice(track, t0 + 400_000, t0 + 100_000))
+        assertNull(Stretches.slice(track, seg.end + 1_000, seg.end + 60_000))
+    }
+
+    @Test fun slice_acrossAParkedStop_countsTheStopButNotTheJump() {
+        val t0 = 1_700_000_000_000L
+        val a = DriveSim(t = t0).apply { heading = 90.0 }
+        a.drive(300, 12f).drive(10, 0f, accel = 2f)
+        val first = a.segment()
+        val b = DriveSim(t = first.end + 120_000, lat = a.lat + 0.01, lon = a.lon).apply { heading = 90.0 }
+        b.drive(300, 12f)
+        val second = b.segment()
+        val p = Stretches.slice(TripTrack(3, listOf(second, first)), first.start + 200_000, second.start + 100_000)!!
+        assertEquals(second.start - first.end, p.stoppedMs)
+        // ~100 s + ~100 s of driving at 12 m/s; the 1 km jump between the segments isn't counted.
+        assertTrue("distance ${p.distanceM}", p.distanceM in 1_900.0..2_600.0)
+    }
 }

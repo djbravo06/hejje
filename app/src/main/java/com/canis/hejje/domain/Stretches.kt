@@ -91,6 +91,54 @@ object Stretches {
         return all.filter { it.distanceM <= limit }.sortedByDescending { it.start }
     }
 
+    /** When [track] starts and ends (epoch ms), or null when it has no segments. */
+    fun span(track: TripTrack): Pair<Long, Long>? =
+        if (track.segments.isEmpty()) null else track.segments.minOf { it.start } to track.segments.maxOf { it.end }
+
+    /**
+     * The part of [track] from [from] to [to] (epoch ms), along its route line: where it starts and
+     * ends, its distance, top speed and parked time between segments. Null when nothing is in range.
+     */
+    fun slice(track: TripTrack, from: Long, to: Long): StretchPass? {
+        if (to <= from) return null
+        val lat = ArrayList<Double>()
+        val lon = ArrayList<Double>()
+        var dist = 0.0
+        var top = 0f
+        var parked = 0L
+        var lastEnd = -1L
+        for (s in track.segments.sortedBy { it.start }) {
+            if (s.end <= from || s.start >= to) continue
+            // Parked between two segments, within the part.
+            if (lastEnd >= 0) parked += max(0L, min(s.start, to) - max(lastEnd, from))
+            lastEnd = s.end
+            val r = s.data.route
+            if (r.size == 0) continue
+            val ia = r.indexAt((max(from, s.start) - s.start) / 1000f)
+            val ib = r.indexAt((min(to, s.end) - s.start) / 1000f)
+            var first = true
+            fun put(fi: Float) {
+                val i = fi.toInt().coerceIn(0, r.size - 1)
+                val j = min(i + 1, r.size - 1)
+                val f = (fi - i).toDouble()
+                val y = r.lat[i] + (r.lat[j] - r.lat[i]) * f
+                val x = r.lon[i] + (r.lon[j] - r.lon[i]) * f
+                // Distance only along this segment's line, not across the gap from the last one.
+                if (!first) dist += Geo.distance(lat.last(), lon.last(), y, x)
+                first = false
+                lat += y
+                lon += x
+            }
+            put(ia)
+            var k = ia.toInt() + 1
+            while (k < ib) { put(k.toFloat()); k++ }
+            if (ib > ia) put(ib)
+            for (i in ia.toInt()..min(ib.toInt() + 1, r.size - 1)) top = max(top, r.v[i])
+        }
+        if (lat.isEmpty()) return null
+        return StretchPass(track.tripId, from, to - from, dist, top, parked, 0, lat.toDoubleArray(), lon.toDoubleArray())
+    }
+
     fun summarize(passes: List<StretchPass>, zone: ZoneId = ZoneId.systemDefault()): StretchSummary? {
         if (passes.isEmpty()) return null
         val byHour = passes.groupBy { Instant.ofEpochMilli(it.start).atZone(zone).hour }
