@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -102,7 +103,7 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
     }
 
     // Six groups on the first page, each opening its own page: fewer choices at a time (Hick's law).
-    var group by rememberSaveable { mutableStateOf(-1) }
+    var group by rememberSaveable { mutableIntStateOf(-1) }
     BackHandler(group >= 0) { group = -1 }
     val groups = listOf(
         R.string.settings_recording to R.string.settings_recording_summary,

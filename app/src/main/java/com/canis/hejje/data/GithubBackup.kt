@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -159,19 +160,18 @@ class GithubBackup(
 
     /** Saves where to back up; a new [token] replaces the old one (null keeps it). */
     fun save(repo: String, wifiOnly: Boolean, token: String?): Reason? {
-        val e = prefs.edit().putString(REPO, normalize(repo)).putBoolean(WIFI, wifiOnly)
-        if (!token.isNullOrBlank()) {
-            val sealed = runCatching { vault.seal(token.trim()) }.getOrNull() ?: return Reason.NO_VAULT
-            e.putString(TOKEN, sealed)
+        val sealed = if (token.isNullOrBlank()) null else runCatching { vault.seal(token.trim()) }.getOrNull() ?: return Reason.NO_VAULT
+        prefs.edit {
+            putString(REPO, normalize(repo)).putBoolean(WIFI, wifiOnly)
+            if (sealed != null) putString(TOKEN, sealed)
         }
-        e.apply()
         _config.value = readConfig()
         return null
     }
 
     /** Turns the GitHub backup off and forgets the token. */
     fun turnOff() {
-        prefs.edit().remove(TOKEN).remove(REPO).remove(AT).remove(OK).remove(MSG).remove(COUNT).apply()
+        prefs.edit { remove(TOKEN).remove(REPO).remove(AT).remove(OK).remove(MSG).remove(COUNT) }
         _config.value = readConfig()
         _status.value = readStatus()
         WorkManager.getInstance(context).cancelUniqueWork(WORK)
@@ -306,7 +306,7 @@ class GithubBackup(
 
     private fun record(ok: Boolean, message: String, trips: Int, keepTime: Boolean = false) {
         val at = if (keepTime) prefs.getLong(AT, 0) else System.currentTimeMillis()
-        prefs.edit().putLong(AT, at).putBoolean(OK, ok).putString(MSG, message).putInt(COUNT, trips).apply()
+        prefs.edit { putLong(AT, at).putBoolean(OK, ok).putString(MSG, message).putInt(COUNT, trips) }
         _status.value = readStatus()
     }
 

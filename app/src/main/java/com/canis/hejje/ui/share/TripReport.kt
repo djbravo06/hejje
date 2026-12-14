@@ -12,6 +12,8 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.withSave
+import androidx.core.graphics.withTranslation
 import com.canis.hejje.BuildConfig
 import com.canis.hejje.R
 import com.canis.hejje.domain.Formatter
@@ -310,7 +312,7 @@ object TripReport {
 
     private fun paragraph(t: String, size: Float, color: Int, gap: Float = 6f, withPrevious: Boolean = false): Block {
         val layout = wrap(t, text(size, color))
-        return Block(layout.height.toFloat(), gapBefore = gap, withPrevious = withPrevious) { cv, top -> cv.save(); cv.translate(MARGIN, top); layout.draw(cv); cv.restore() }
+        return Block(layout.height.toFloat(), gapBefore = gap, withPrevious = withPrevious) { cv, top -> cv.withTranslation(MARGIN, top) { layout.draw(this) } }
     }
 
     /** What the app keeps behind an ⓘ, printed small under the section. */
@@ -325,15 +327,14 @@ object TripReport {
         val total = parts.sumOf { it.second }.coerceAtLeast(1).toFloat()
         return Block(30f, gapBefore = 6f) { cv, top ->
             var x = MARGIN
-            cv.save()
-            val clip = Path().apply { addRoundRect(RectF(MARGIN, top, WIDTH - MARGIN, top + 8f), 4f, 4f, Path.Direction.CW) }
-            cv.clipPath(clip)
-            for ((_, ms, colour) in parts) {
-                val w = CONTENT * ms / total
-                cv.drawRect(x, top, x + w, top + 8f, fill(colour))
-                x += w
+            cv.withSave {
+                clipPath(Path().apply { addRoundRect(RectF(MARGIN, top, WIDTH - MARGIN, top + 8f), 4f, 4f, Path.Direction.CW) })
+                for ((_, ms, colour) in parts) {
+                    val w = CONTENT * ms / total
+                    drawRect(x, top, x + w, top + 8f, fill(colour))
+                    x += w
+                }
             }
-            cv.restore()
             var lx = MARGIN
             val p = text(8.5f, muted)
             for ((label, ms, colour) in parts) {
@@ -403,7 +404,7 @@ object TripReport {
             cells.forEachIndexed { i, cell ->
                 val w = CONTENT * widths[i]
                 if (i == cells.lastIndex) {
-                    cv.save(); cv.translate(x, top + 2f); last.draw(cv); cv.restore()
+                    cv.withTranslation(x, top + 2f) { last.draw(this) }
                 } else {
                     var tx = x
                     if (i == 1 && dot != null) { cv.drawCircle(x + 3f, top + 9f, 3f, fill(dot)); tx += 10f }

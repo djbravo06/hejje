@@ -180,6 +180,7 @@ fun TripDetailScreen(
     val trip = item?.trip
     val places = com.canis.hejje.ui.LocalPlaces.current
     val title = trip?.let { tripTitle(it, f, places) }.orEmpty()
+    val res = androidx.compose.ui.platform.LocalResources.current
     val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         val t = state.item?.trip
         val s = state.stats
@@ -188,7 +189,7 @@ fun TripDetailScreen(
             val hidden = vm.zones()
             val names = vm.timelineNames.names.value
             // Hidden places stay out of the report, as on the share card: the route is cut and their names left out.
-            fun named(lat: Double, lon: Double, name: String?) = if (PrivacyZones.inside(lat, lon, hidden)) context.getString(R.string.pdf_private) else name
+            fun named(lat: Double, lon: Double, name: String?) = if (PrivacyZones.inside(lat, lon, hidden)) res.getString(R.string.pdf_private) else name
             val content = TripReport.Content(
                 title = if (PrivacyZones.inside(t.startLat, t.startLon, hidden) || PrivacyZones.inside(t.endLat, t.endLon, hidden)) {
                     Insights.dayOf(t.startTime, ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
@@ -199,7 +200,7 @@ fun TripDetailScreen(
                 timeline = state.timeline.map { e ->
                     when (e) {
                         is TimelineEntry.Point -> {
-                            val kind = context.getString(
+                            val kind = res.getString(
                                 when (e.kind) { TimelineEntry.Kind.START -> R.string.tl_start; TimelineEntry.Kind.PARKED -> R.string.stop_parked; TimelineEntry.Kind.END -> R.string.tl_finish },
                             )
                             val name = named(
@@ -215,7 +216,7 @@ fun TripDetailScreen(
                             "", "",
                             listOf(
                                 f.distance(e.distanceM), f.duration(e.end - e.start),
-                                context.getString(R.string.tl_avg, f.speed(e.avgSpeed)), context.getString(R.string.tl_top, f.speed(e.maxSpeed)),
+                                res.getString(R.string.tl_avg, f.speed(e.avgSpeed)), res.getString(R.string.tl_top, f.speed(e.maxSpeed)),
                             ).joinToString(" · "),
                         )
                     }

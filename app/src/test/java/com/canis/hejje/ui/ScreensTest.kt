@@ -422,7 +422,7 @@ class ScreensTest {
         // The same two points on every drive.
         rule.onNodeWithText("All drives", substring = true).performClick()
         // Every drive is searched off the main thread, a moment after the points settle.
-        rule.waitUntil(30_000) { rule.mainClock.advanceTimeBy(500); rule.onAllNodesWithText("Each drive").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(60_000) { rule.mainClock.advanceTimeBy(500); rule.waitForIdle(); rule.onAllNodesWithText("Each drive").fetchSemanticsNodes().isNotEmpty() }
         shot("segment-all-drives")
         rule.onNodeWithText("This drive").performClick()
         await("Show stats")

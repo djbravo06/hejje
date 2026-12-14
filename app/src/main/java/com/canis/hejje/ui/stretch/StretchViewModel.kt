@@ -161,9 +161,15 @@ class StretchViewModel(
         othersJob = viewModelScope.launch(Dispatchers.Default) {
             delay(400)
             // This drive always counts, even where it set off from the very first point.
-            val found = Stretches.find(a.first, a.second, b.first, b.second, allTracks)
             val own = s.summary?.passes?.singleOrNull()
-            val summary = Stretches.summarize(if (own != null && found.none { it.tripId == own.tripId }) found + own else found)
+            val summary = try {
+                val found = Stretches.find(a.first, a.second, b.first, b.second, allTracks)
+                Stretches.summarize(if (own != null && found.none { it.tripId == own.tripId }) found + own else found)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                own?.let { Stretches.summarize(listOf(it)) }
+            }
             _state.update { if (it.a == a && it.b == b) it.copy(others = summary, othersSearching = false) else it }
         }
     }
