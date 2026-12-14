@@ -200,6 +200,7 @@ class ScreensTest {
         await("Parked")
         shot("detail-timeline")
         // Name the parked stop with your own purpose; it becomes a stop with a reminder bell.
+        scrollTo("Name")
         rule.onNodeWithText("Name").performClick()
         await("What was this stop?")
         rule.onNodeWithText("What for?", substring = true).performTextInput("Fuel")
@@ -234,7 +235,7 @@ class ScreensTest {
         scrollTo("Elevation")
         shot("detail-dark-2")
         // The elevation chart sits under the speed chart.
-        scrollTo("Elevation over time")
+        scrollTo("Lowest point")
         shot("detail-dark-elevation")
     }
 
@@ -328,14 +329,14 @@ class ScreensTest {
         map.performTouchInput { click(at(r.lat[i2], r.lon[i2])) }
         await("6 drives")
         rule.onNodeWithText("Typical").assertExists()
-        rule.onNodeWithText("Circuity").assertExists()
+        rule.onNodeWithText("Vs straight line").assertExists()
         shot("stretch")
         // Each drive opens that part of its trip, with the full set of stats.
         scrollTo("Each drive")
         rule.onAllNodesWithText(newestDay() + ",", substring = true).onFirst().performClick()
         await("Open the whole trip")
         shot("section")
-        scrollTo("Route shape")
+        scrollTo("Route")
         shot("section-2")
     }
 

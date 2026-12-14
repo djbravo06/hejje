@@ -89,6 +89,7 @@ object Codec {
             smoothness = s.smoothness,
             bands = s.bandsMs.joinToString(","),
             nightShare = s.nightShare,
+            cruising = s.cruising.takeUnless { it.isNaN() },
             startLat = startLat,
             startLon = startLon,
             endLat = endLat,

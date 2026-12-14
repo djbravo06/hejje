@@ -169,7 +169,6 @@
     <string name="hard_chart_title">Hard acceleration and braking</string>
     <string name="hard_accel_short">Acceleration</string>
     <string name="hard_brake_short">Braking</string>
-    <string name="hard_tap_hint">Tap a point for details</string>
     <string name="hard_brake_detail">Hard braking · %1$s g · %2$s · at %3$s</string>
     <string name="hard_accel_detail">Hard acceleration · %1$s g · %2$s · at %3$s</string>
     <string name="stat_hard_value">%1$d · up to %2$s g</string>
@@ -185,7 +184,7 @@
     <string name="tl_finish">Finish</string>
     <string name="tl_avg">avg %1$s</string>
     <string name="tl_top">top %1$s</string>
-    <string name="tl_circuity">Circuity %1$s</string>
+    <string name="tl_circuity">%1$s× the straight line</string>
     <string name="stat_smoothness">Fluidity</string>
     <string name="stat_smoothness_value">%1$d / 100</string>
     <string name="stat_hard_braking">Hard braking</string>
@@ -222,7 +221,6 @@
     <string name="insights_route_shape">Route shape this month</string>
     <string name="insights_typical_circuity">Typical circuity</string>
     <string name="insights_most_winding">Most winding trip</string>
-    <string name="stat_circuity">Circuity</string>
     <string name="stat_twistiness">Twistiness</string>
     <string name="twist_straight">Straight</string>
     <string name="twist_moderate">Moderate</string>
@@ -280,7 +278,7 @@
     <string name="detail_tag_name">Tag name</string>
     <string name="detail_note_hint">Add a note</string>
     <string name="detail_speed_over_time">Speed over time</string>
-    <string name="detail_chart_hint">Tap the chart to see that moment on the map.</string>
+    <string name="detail_chart_hint">Tap or drag a chart to see that moment on the map.</string>
     <string name="detail_chart_description">Speed chart. Average %1$s, top %2$s.</string>
     <string name="detail_map_description">Route map: %1$s</string>
     <string name="detail_colour_speed">Colour: speed</string>
@@ -798,4 +796,19 @@
         <item quantity="one">%1$d device found</item>
         <item quantity="other">%1$d devices found</item>
     </plurals>
+    <string name="info_about">About %1$s</string>
+    <string name="stat_cruising">Cruising</string>
+    <string name="approx_value">≈ %1$s</string>
+    <string name="cruising_note">Cruising is the speed you held for the most time while moving, in steps of 5 km/h. Crawling traffic under 10 km/h is left out.</string>
+    <string name="timeline_note">Only stops of 15 minutes or more count as stops. Shorter waits are part of idle or parked time.</string>
+    <string name="stops_none">None</string>
+    <string name="stops_value">%1$d · %2$s</string>
+    <string name="stat_night">At night</string>
+    <string name="percent">%1$d%%</string>
+    <string name="detail_speed">Speed</string>
+    <string name="hard_none">No hard acceleration or braking.</string>
+    <string name="detail_route">Route</string>
+    <string name="stat_vs_straight">Vs straight line</string>
+    <string name="times_value">%1$s×</string>
+    <string name="stat_bends">Bends</string>
 </resources>

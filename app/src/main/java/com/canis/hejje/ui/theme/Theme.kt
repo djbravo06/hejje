@@ -36,6 +36,8 @@ class Palette(
     val speedRamp: List<Color>,
     val mapBackground: Color,
     val routeCasing: Color,
+    /** Hard braking: indigo, told apart from the orange of acceleration by hue for every kind of colour vision. */
+    val brake: Color = Color(0xFF3F3A9E),
 ) {
     /** Colour for a speed in m/s on a fixed 0-120 km/h scale, so colours mean the same on every trip. */
     fun speedColor(speedMs: Float): Color {
@@ -84,6 +86,7 @@ val DarkPalette = Palette(
     speedRamp = listOf(Color(0xFF7C78FF), Color(0xFFC06BE0), Color(0xFFF0689B), Color(0xFFFF7A33), Color(0xFFFFC247)),
     mapBackground = Color(0xFF181B1E),
     routeCasing = Color(0xFF0E1012),
+    brake = Color(0xFF9D99FF),
 )
 
 val LocalPalette = staticCompositionLocalOf { LightPalette }

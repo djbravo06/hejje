@@ -212,7 +212,7 @@ private fun SummaryCard(s: StretchSummary, f: Formatter) {
             StatTile(stringResource(R.string.stretch_fastest), f.duration(s.fastest.durationMs), Modifier.weight(1f))
             StatTile(stringResource(R.string.stretch_slowest), f.duration(s.slowest.durationMs), Modifier.weight(1f))
         }
-        RouteShapeTiles(s.shape, f)
+        RouteShapeTiles(s.shape)
         if (s.bestHour != null && s.worstHour != null) {
             Text(
                 stringResource(R.string.stretch_hours, hour(s.bestHour.first), f.duration(s.bestHour.second), hour(s.worstHour.first), f.duration(s.worstHour.second)),

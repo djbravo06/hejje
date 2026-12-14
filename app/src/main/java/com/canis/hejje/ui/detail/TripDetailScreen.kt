@@ -143,6 +143,7 @@ fun TripDetailScreen(
     LaunchedEffect(state.missing) { if (state.missing) onBack() }
 
     var selected by rememberSaveable { mutableIntStateOf(-1) }
+    var picked by remember { mutableStateOf<HardEvent?>(null) }
     var menu by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<EditMode?>(null) }
     var newTag by remember { mutableStateOf(false) }
@@ -291,16 +292,16 @@ fun TripDetailScreen(
                         StatTile(stringResource(R.string.stat_moving), f.duration(countUp(trip.movingMs.toFloat()).toLong()), Modifier.weight(1f), small)
                     }
                     StatRow {
-                        StatTile(labelAvg, f.speed(countUp(trip.avgMovingSpeed)), Modifier.weight(1f))
-                        StatTile(stringResource(R.string.stat_max_speed), f.speed(trip.maxSpeed), Modifier.weight(1f))
+                        val small = MaterialTheme.typography.titleMedium
+                        StatTile(labelAvg, f.speed(countUp(trip.avgMovingSpeed)), Modifier.weight(1f), small)
+                        StatTile(stringResource(R.string.stat_cruising), cruisingText(trip.cruising, f), Modifier.weight(1f), small)
+                        StatTile(stringResource(R.string.stat_max_speed), f.speed(trip.maxSpeed), Modifier.weight(1f), small)
                     }
                 }
                 // The car's figures, only with OBD on and for trips the adapter saw.
                 val obdStats = if (state.settings.obdEnabled) state.obd else null
-                if (obdStats != null) item(key = "obd") { ObdSections(obdStats, f) }
                 item(key = "tags") {
-                    SectionTitle(stringResource(R.string.detail_tags))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         state.allTags.forEach { tag ->
                             val on = item.tags.any { it.id == tag.id }
                             FilterChip(
@@ -337,58 +338,83 @@ fun TripDetailScreen(
                 }
                 val stats = state.stats
                 if (stats != null) {
-                    item(key = "chart") {
-                        SectionTitle(stringResource(R.string.detail_speed_over_time))
-                        SpeedChart(
-                            state.chart.speeds, selected, onSelect = { if (it != selected) haptics.tick(); selected = it; spot = null }, formatter = f,
-                            description = stringResource(R.string.detail_chart_description, f.speed(trip.avgMovingSpeed), f.speed(trip.maxSpeed)),
-                        )
-                        Text(
-                            if (selected in 0 until state.chart.size) f.time(state.chart.times[selected]) else stringResource(R.string.detail_chart_hint),
-                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp),
-                        )
-                    }
-                    // Elevation under the speed: at least 20 m tall, so a flat road's GPS noise does not look like hills.
-                    val known = state.elevation.filter { !it.isNaN() }
-                    if (known.size >= 2) {
-                        item(key = "elevation") {
-                            val lo = known.min()
-                            val hi = known.max()
-                            val mid = (lo + hi) / 2f
-                            val span = maxOf(20f, hi - lo)
-                            val low = kotlin.math.floor((mid - span / 2f) / 10f) * 10f
-                            val high = kotlin.math.ceil((mid + span / 2f) / 10f) * 10f
-                            SectionTitle(stringResource(R.string.detail_elevation_over_time))
-                            SeriesChart(
-                                state.elevation, low, high, f.height(high), f.height(low),
-                                stringResource(R.string.detail_elevation_chart_description, f.height(lo), f.height(hi)),
-                            )
-                        }
-                    }
-                    if (state.timeline.size > 2) {
-                        item(key = "timeline") {
-                            val names by vm.timelineNames.names.collectAsStateWithLifecycle()
-                            val lookups = timelineLookups(state.timeline, trip.startPlace, trip.endPlace)
-                            LaunchedEffect(lookups) { vm.timelineNames.lookUp(lookups) }
-                            SectionTitle(stringResource(R.string.detail_timeline))
-                            TripTimeline(
-                                state.timeline, names, trip.startPlace, trip.endPlace, f,
-                                onName = { naming = it }, onRemind = { haptics.tick(); vm.setRemind(it.id, it.rating < 0) },
-                            ) { points, at ->
-                                haptics.tick()
-                                focus = points
-                                spot = at
+                    val chart = state.chart
+                    val pick: (Int) -> Unit = { if (it != selected) haptics.tick(); selected = it; spot = null; picked = null }
+                    item(key = "timeline") {
+                        TimeSection(stats, f) {
+                            if (state.timeline.size > 2) {
+                                val names by vm.timelineNames.names.collectAsStateWithLifecycle()
+                                val lookups = timelineLookups(state.timeline, trip.startPlace, trip.endPlace)
+                                LaunchedEffect(lookups) { vm.timelineNames.lookUp(lookups) }
+                                Spacer(Modifier.height(8.dp))
+                                TripTimeline(
+                                    state.timeline, names, trip.startPlace, trip.endPlace, f,
+                                    onName = { naming = it }, onRemind = { haptics.tick(); vm.setRemind(it.id, it.rating < 0) },
+                                ) { points, at ->
+                                    haptics.tick()
+                                    focus = points
+                                    spot = at
+                                }
                             }
                         }
                     }
-                    item(key = "stats") {
-                        val events = remember(state.segments) { HardEvents.of(state.segments) }
-                        StatsSections(stats, trip.baro, f, events) { e ->
-                            // Show where it happened on the map.
-                            spot = e?.let { it.lat to it.lon }
-                            focus = e?.let { listOf(it.lat to it.lon) }
+                    item(key = "speed") {
+                        SpeedSection(stats, f) {
+                            SpeedChart(
+                                chart.speeds, selected, onSelect = pick, formatter = f,
+                                description = stringResource(R.string.detail_chart_description, f.speed(trip.avgMovingSpeed), f.speed(trip.maxSpeed)),
+                            )
+                            // One readout for every chart: the moment picked, its speed and height.
+                            Text(
+                                if (selected in 0 until chart.size) {
+                                    listOfNotNull(
+                                        f.time(chart.times[selected]), f.speed(chart.speeds[selected]),
+                                        chart.alts.getOrNull(selected)?.takeUnless { it.isNaN() }?.let { f.height(it) },
+                                    ).joinToString("  ·  ")
+                                } else stringResource(R.string.detail_chart_hint),
+                                style = if (selected in 0 until chart.size) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+                                color = if (selected in 0 until chart.size) colors.onSurface else colors.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
                         }
                     }
+                    item(key = "elevation") {
+                        ElevationSection(stats, trip.baro, f) {
+                            // At least 20 m tall, so a flat road's GPS noise does not look like hills.
+                            val known = chart.alts.filter { !it.isNaN() }
+                            if (known.size >= 2) {
+                                val lo = known.min()
+                                val hi = known.max()
+                                val mid = (lo + hi) / 2f
+                                val span = maxOf(20f, hi - lo)
+                                val low = kotlin.math.floor((mid - span / 2f) / 10f) * 10f
+                                val high = kotlin.math.ceil((mid + span / 2f) / 10f) * 10f
+                                SeriesChart(
+                                    chart.alts, low, high, f.height(high), f.height(low),
+                                    stringResource(R.string.detail_elevation_chart_description, f.height(lo), f.height(hi)),
+                                    selected = selected, onSelect = pick, valueLabel = { f.height(it) },
+                                )
+                            }
+                        }
+                    }
+                    item(key = "style") {
+                        val events = remember(state.segments) { HardEvents.of(state.segments) }
+                        StyleSection(
+                            stats, f, events, picked,
+                            onPick = { e ->
+                                picked = e
+                                // Show where it happened on the map, and line the other charts up with it.
+                                spot = e?.let { it.lat to it.lon }
+                                focus = e?.let { listOf(it.lat to it.lon) }
+                                if (e != null && chart.size > 0) {
+                                    selected = chart.times.indices.minBy { kotlin.math.abs(chart.times[it] - e.at) }
+                                }
+                            },
+                            cursorAt = chart.times.getOrNull(selected),
+                        )
+                    }
+                    if (obdStats != null) item(key = "obd") { ObdSections(obdStats, f) }
+                    item(key = "route") { RouteSection(stats.shape, f) }
                 }
             }
         }
@@ -516,130 +542,9 @@ fun TripDetailScreen(
     }
 }
 
-/** "3 · up to 0.42 g": how many, and how hard the hardest was. */
-@Composable
-private fun hardLabel(count: Int, hardestG: Float): String =
-    if (count == 0 || hardestG.isNaN()) count.toString() else stringResource(R.string.stat_hard_value, count, "%.2f".format(hardestG))
-
 @Composable
 private fun OverlayButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f), shadowElevation = 1.dp) {
         IconButton(onClick = onClick) { Icon(icon, description, tint = MaterialTheme.colorScheme.onSurface) }
     }
-}
-
-/** Everything below the headline numbers; shared by a trip and a section of one (a stretch). */
-@Composable
-internal fun StatsSections(
-    s: TripStats, baro: Boolean, f: Formatter,
-    events: List<HardEvent> = emptyList(), onEvent: (HardEvent?) -> Unit = {},
-) {
-    var picked by remember(events) { mutableStateOf<HardEvent?>(null) }
-    Column {
-        SectionTitle(stringResource(R.string.detail_time))
-        StatRow {
-            StatTile(stringResource(R.string.stat_moving), f.duration(s.movingMs), Modifier.weight(1f))
-            StatTile(stringResource(R.string.stat_idle), f.duration(s.idleMs), Modifier.weight(1f))
-        }
-        StatRow {
-            StatTile(stringResource(R.string.stat_stopped), f.duration(s.stoppedMs), Modifier.weight(1f))
-            StatTile(
-                stringResource(R.string.stat_day_night),
-                stringResource(R.string.stat_day_night_value, ((1 - s.nightShare) * 100).roundToInt(), (s.nightShare * 100).roundToInt()),
-                Modifier.weight(1f),
-            )
-        }
-        SectionTitle(stringResource(R.string.detail_speed_bands))
-        BandBars(s.bandsMs.toList(), f)
-
-        SectionTitle(stringResource(R.string.stat_stops))
-        StatRow {
-            StatTile(stringResource(R.string.stat_stop_count), pluralStringResource(R.plurals.stop_count, s.stops.size, s.stops.size), Modifier.weight(1f))
-            StatTile(stringResource(R.string.stat_stop_time), f.duration(s.stopMs), Modifier.weight(1f))
-        }
-
-        SectionTitle(stringResource(R.string.detail_style))
-        StatRow {
-            StatTile(stringResource(R.string.stat_smoothness), stringResource(R.string.stat_smoothness_value, countUp(s.smoothness.toFloat()).roundToInt()), Modifier.weight(1f))
-            StatTile(stringResource(R.string.stat_hard_braking), hardLabel(s.hardBrakes, s.hardestBrakeG), Modifier.weight(1f))
-        }
-        StatRow {
-            StatTile(stringResource(R.string.stat_hard_accel), hardLabel(s.hardAccels, s.hardestAccelG), Modifier.weight(1f))
-            if (!s.cornering.isNaN() && s.sensorShare >= 0.2f) {
-                val label = when {
-                    s.cornering < StatsCalculator.GENTLE_CORNERING -> R.string.cornering_gentle
-                    s.cornering < StatsCalculator.FIRM_CORNERING -> R.string.cornering_moderate
-                    else -> R.string.cornering_firm
-                }
-                StatTile(stringResource(R.string.stat_cornering), stringResource(label), Modifier.weight(1f))
-            } else {
-                Spacer(Modifier.weight(1f))
-            }
-        }
-        Text(
-            if (s.sensorShare >= 0.05f) stringResource(R.string.detail_sensor_note, (s.sensorShare * 100).roundToInt())
-            else stringResource(R.string.detail_gps_note),
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        // Every hard acceleration and braking by how hard it was; none, no graph.
-        if (events.isNotEmpty()) {
-            SectionTitle(stringResource(R.string.hard_chart_title))
-            HardEventsChart(events, s.start, s.end, picked, { picked = it; onEvent(it) }, f)
-        }
-
-        SectionTitle(stringResource(R.string.detail_route_shape))
-        RouteShapeTiles(s.shape, f)
-
-        SectionTitle(stringResource(R.string.detail_elevation))
-        if (s.altMin.isNaN()) {
-            Text(stringResource(R.string.detail_no_elevation), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            StatRow {
-                StatTile(stringResource(R.string.stat_gain), f.height(s.elevGain), Modifier.weight(1f))
-                StatTile(stringResource(R.string.stat_loss), f.height(s.elevLoss), Modifier.weight(1f))
-            }
-            StatRow {
-                StatTile(stringResource(R.string.stat_alt_min), f.height(s.altMin), Modifier.weight(1f))
-                StatTile(stringResource(R.string.stat_alt_max), f.height(s.altMax), Modifier.weight(1f))
-            }
-            Text(
-                stringResource(if (baro) R.string.detail_elevation_baro else R.string.detail_elevation_gps),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-    }
-}
-
-/** Circuity and twistiness, with a line saying what the numbers mean. */
-@Composable
-internal fun RouteShapeTiles(shape: RouteShape, f: Formatter) {
-    StatRow {
-        StatTile(
-            stringResource(R.string.stat_circuity),
-            if (shape.circuity.isNaN()) stringResource(R.string.shape_round_trip) else String.format(LocalConfiguration.current.locales[0], "%.2f", shape.circuity),
-            Modifier.weight(1f),
-        )
-        StatTile(
-            stringResource(R.string.stat_twistiness),
-            if (shape.twistiness.isNaN()) "–" else stringResource(twistLabel(shape.twistiness)),
-            Modifier.weight(1f),
-        )
-    }
-    val turning = if (shape.twistiness.isNaN()) "" else " " + stringResource(R.string.shape_turning, shape.twistiness.roundToInt())
-    Text(
-        when {
-            shape.straightM < 0 -> stringResource(R.string.shape_unknown)
-            shape.circuity.isNaN() -> stringResource(R.string.shape_round_trip_note) + turning
-            else -> stringResource(R.string.shape_note, f.distance(shape.straightM)) + turning
-        },
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
-    )
-}
-
-@StringRes
-internal fun twistLabel(degPerKm: Double): Int = when {
-    degPerKm < RouteShape.STRAIGHT_MAX -> R.string.twist_straight
-    degPerKm < RouteShape.MODERATE_MAX -> R.string.twist_moderate
-    else -> R.string.twist_winding
 }

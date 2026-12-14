@@ -133,6 +133,8 @@ data class TripStats(
     /** Fluidity, 0-100 (stored under its earlier name). */
     val smoothness: Int,
     val bandsMs: LongArray,
+    /** Cruising speed, m/s: the speed held for the most time while moving (NaN when too little driving). */
+    val cruising: Float = Float.NaN,
     val nightShare: Float,
     /** Typical peak sideways acceleration in turns, m/s²; NaN without enough sensor data. */
     val cornering: Float = Float.NaN,

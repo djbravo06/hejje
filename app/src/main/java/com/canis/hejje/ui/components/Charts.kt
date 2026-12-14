@@ -220,14 +220,28 @@ fun Heatmap(
  * (the bottom line) to [high] (the top line), with gaps where a value is unknown (NaN).
  */
 @Composable
-fun SeriesChart(values: FloatArray, low: Float, high: Float, topLabel: String, bottomLabel: String?, description: String, modifier: Modifier = Modifier) {
+fun SeriesChart(
+    values: FloatArray, low: Float, high: Float, topLabel: String, bottomLabel: String?, description: String, modifier: Modifier = Modifier,
+    selected: Int = -1, onSelect: ((Int) -> Unit)? = null, valueLabel: ((Float) -> String)? = null,
+) {
     val palette = LocalPalette.current
     val grid = MaterialTheme.colorScheme.outlineVariant
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     Column(modifier.fillMaxWidth()) {
-        Text(topLabel, style = MaterialTheme.typography.labelMedium, color = labelColor)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(topLabel, style = MaterialTheme.typography.labelMedium, color = labelColor)
+            val v = values.getOrNull(selected)
+            if (v != null && !v.isNaN() && valueLabel != null) Text(valueLabel(v), style = MaterialTheme.typography.labelMedium, color = palette.accentText)
+        }
         Spacer(Modifier.height(6.dp))
-        Canvas(Modifier.fillMaxWidth().height(96.dp).semantics { contentDescription = description }) {
+        val pick = Modifier.then(
+            if (onSelect == null || values.isEmpty()) Modifier else Modifier
+                .pointerInput(values.size) { detectTapGestures { o -> onSelect(((o.x / size.width) * (values.size - 1)).roundToInt().coerceIn(0, values.size - 1)) } }
+                .pointerInput(values.size) {
+                    detectHorizontalDragGestures { change, _ -> onSelect(((change.position.x / size.width) * (values.size - 1)).roundToInt().coerceIn(0, values.size - 1)) }
+                },
+        )
+        Canvas(Modifier.fillMaxWidth().height(96.dp).semantics { contentDescription = description }.then(pick)) {
             val w = size.width
             val h = size.height
             for (i in 0..2) drawLine(grid, Offset(0f, h * i / 2f), Offset(w, h * i / 2f), 1.dp.toPx())
@@ -246,6 +260,15 @@ fun SeriesChart(values: FloatArray, low: Float, high: Float, topLabel: String, b
                 val area = Path().apply { addPath(line); lineTo(x(end), h); lineTo(x(start), h); close() }
                 drawPath(area, Brush.verticalGradient(listOf(palette.accent.copy(alpha = 0.32f), palette.accent.copy(alpha = 0.03f))))
                 drawPath(line, palette.accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            if (selected in values.indices) {
+                val x = x(selected)
+                drawLine(palette.accent.copy(alpha = 0.5f), Offset(x, 0f), Offset(x, h), 1.dp.toPx())
+                val v = values[selected]
+                if (!v.isNaN()) {
+                    drawCircle(palette.routeCasing, 6.dp.toPx(), Offset(x, y(v)))
+                    drawCircle(palette.accent, 4.dp.toPx(), Offset(x, y(v)))
+                }
             }
         }
         if (bottomLabel != null) {

@@ -46,8 +46,9 @@ class MigrationTest {
         helper.runMigrationsAndValidate(name, 5, true, HejjeDb.MIGRATION_4_5).close()
         helper.runMigrationsAndValidate(name, 6, true, HejjeDb.MIGRATION_5_6).close()
         helper.runMigrationsAndValidate(name, 7, true, HejjeDb.MIGRATION_6_7).close()
+        helper.runMigrationsAndValidate(name, 8, true, HejjeDb.MIGRATION_7_8).close()
         val db = Room.databaseBuilder(app, HejjeDb::class.java, name)
-            .addMigrations(HejjeDb.MIGRATION_1_2, HejjeDb.MIGRATION_2_3, HejjeDb.MIGRATION_3_4, HejjeDb.MIGRATION_4_5, HejjeDb.MIGRATION_5_6, HejjeDb.MIGRATION_6_7).allowMainThreadQueries().build()
+            .addMigrations(HejjeDb.MIGRATION_1_2, HejjeDb.MIGRATION_2_3, HejjeDb.MIGRATION_3_4, HejjeDb.MIGRATION_4_5, HejjeDb.MIGRATION_5_6, HejjeDb.MIGRATION_6_7, HejjeDb.MIGRATION_7_8).allowMainThreadQueries().build()
         runBlocking {
             val trip = db.trips().trip(7)!!
             assertEquals("kept", trip.note)

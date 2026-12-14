@@ -43,6 +43,8 @@ data class TripEntity(
     @ColumnInfo(typeAffinity = ColumnInfo.BLOB) val thumb: ByteArray,
     val segmentCount: Int,
     val baro: Boolean,
+    /** Cruising speed, m/s (see TripStats.cruising); null when too little driving to tell. */
+    val cruising: Float? = null,
     /** Distance driven ÷ straight line; null for a round trip. */
     val circuity: Double? = null,
     /** How much the road turned, degrees per km; null when too short to tell. */
@@ -203,4 +205,16 @@ data class ObdPointEntity(
     val mil: Boolean? = null,
     /** Stored fault codes, comma separated ("" for none); null on ordinary readings. */
     val codes: String? = null,
+)
+
+/** A saved segment: a piece of road between two points, in that direction, to compare drives on. */
+@Entity(tableName = "road_segments")
+data class RoadSegmentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val aLat: Double,
+    val aLon: Double,
+    val bLat: Double,
+    val bLon: Double,
+    val createdAt: Long,
 )

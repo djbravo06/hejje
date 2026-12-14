@@ -13,6 +13,10 @@ object StatsCalculator {
     const val MIN_STOP_MS = 15 * 60_000L
     /** Standard gravity, m/s², to give accelerations in g. */
     const val G = 9.80665f
+    /** Cruising speed: the 5 km/h step held longest, counting only 10 km/h and up, after 2 min of it. */
+    const val CRUISE_STEP_KMH = 5
+    const val CRUISE_FROM_KMH = 10f
+    const val CRUISE_MIN_MS = 120_000L
     private const val NIGHT_SUN_ALTITUDE = -0.833
 
     /** Profile acceleration (m/s²) at or below which Fluidity loses nothing, and at which it loses everything. */
@@ -66,6 +70,7 @@ object StatsCalculator {
         var accelPeak = 0f
         var accels = 0
         val bands = LongArray(BANDS_KMH.size + 1)
+        val cruise = LongArray(400 / CRUISE_STEP_KMH)
         val stops = ArrayList<Stop>()
         var nightMs = 0L
         var sampledMs = 0L
@@ -81,6 +86,7 @@ object StatsCalculator {
                 if (p.moving[i] > 0) {
                     val kmh = p.speed(i) * 3.6f
                     bands[BANDS_KMH.indexOfFirst { kmh < it }.let { if (it < 0) BANDS_KMH.size else it }] += p.moving[i].toLong()
+                    if (kmh >= CRUISE_FROM_KMH) cruise[(kmh / CRUISE_STEP_KMH).toInt().coerceAtMost(cruise.size - 1)] += p.moving[i].toLong()
                 }
             }
             moving += segMoving
@@ -185,10 +191,18 @@ object StatsCalculator {
             hardestAccelG = if (accels > 0) accelPeak / G else Float.NaN,
             smoothness = fluidity,
             bandsMs = bands,
+            cruising = cruising(cruise),
             nightShare = if (sampledMs > 0) nightMs.toFloat() / sampledMs else 0f,
             cornering = cornering,
             sensorShare = if (moving > 0) (sensedMs.toFloat() / moving).coerceAtMost(1f) else 0f,
             shape = RouteShape.of(segs.map { it.data.route.lat to it.data.route.lon }, distance),
         )
+    }
+
+    /** The middle of the 5 km/h step held longest, m/s; NaN under [CRUISE_MIN_MS] at 10 km/h and up. */
+    fun cruising(stepsMs: LongArray): Float {
+        if (stepsMs.sum() < CRUISE_MIN_MS) return Float.NaN
+        val best = stepsMs.indices.maxBy { stepsMs[it] }
+        return (best * CRUISE_STEP_KMH + CRUISE_STEP_KMH / 2f) / 3.6f
     }
 }

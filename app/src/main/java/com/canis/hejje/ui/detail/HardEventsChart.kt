@@ -33,13 +33,16 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * Every hard acceleration (up, accent) and hard braking (down, red) over the trip's time, by how
+ * Every hard acceleration (up, orange) and hard braking (down, indigo) over the trip's time, by how
  * hard it was in g. Tapping a point picks it; [onSelect] gets it (or null when tapped away).
  */
 @Composable
-fun HardEventsChart(events: List<HardEvent>, start: Long, end: Long, selected: HardEvent?, onSelect: (HardEvent?) -> Unit, f: Formatter) {
+fun HardEventsChart(
+    events: List<HardEvent>, start: Long, end: Long, selected: HardEvent?, onSelect: (HardEvent?) -> Unit, f: Formatter,
+    accelLabel: String, brakeLabel: String, cursorAt: Long? = null,
+) {
     val accel = LocalPalette.current.accent
-    val brake = MaterialTheme.colorScheme.error
+    val brake = LocalPalette.current.brake
     val axis = MaterialTheme.colorScheme.outlineVariant
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val top = max(0.4f, events.maxOf { it.g } * 1.15f)
@@ -47,8 +50,8 @@ fun HardEventsChart(events: List<HardEvent>, start: Long, end: Long, selected: H
     val label = MaterialTheme.typography.labelSmall
     Column {
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Legend(accel, stringResource(R.string.hard_accel_short))
-            Legend(brake, stringResource(R.string.hard_brake_short))
+            Legend(accel, accelLabel)
+            Legend(brake, brakeLabel)
         }
         Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             Text("+%.1f g".format(top), style = label, color = muted, modifier = Modifier.align(Alignment.TopStart))
@@ -73,6 +76,10 @@ fun HardEventsChart(events: List<HardEvent>, start: Long, end: Long, selected: H
                 drawLine(axis, Offset(0f, mid), Offset(size.width, mid), 1.dp.toPx())
                 // Guides at the labelled ± values.
                 for (y in listOf(1f, size.height - 1f)) drawLine(axis, Offset(0f, y), Offset(size.width, y), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+                if (cursorAt != null && cursorAt in start..end) {
+                    val x = (cursorAt - start).toFloat() / span * size.width
+                    drawLine(muted.copy(alpha = .6f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                }
                 for (e in events) {
                     val x = (e.at - start).toFloat() / span * size.width
                     val y = mid - (if (e.brake) -e.g else e.g) / top * mid
@@ -87,17 +94,15 @@ fun HardEventsChart(events: List<HardEvent>, start: Long, end: Long, selected: H
             Text(f.time(start), style = label, color = muted)
             Text(f.time(end), style = label, color = muted)
         }
-        Text(
-            selected?.let { e ->
+        if (selected != null) {
+            Text(
                 stringResource(
-                    if (e.brake) R.string.hard_brake_detail else R.string.hard_accel_detail,
-                    "%.2f".format(e.g), f.time(e.at), f.speed(e.speed),
-                )
-            } ?: stringResource(R.string.hard_tap_hint),
-            style = if (selected != null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall,
-            color = if (selected != null) MaterialTheme.colorScheme.onSurface else muted,
-            modifier = Modifier.padding(top = 8.dp),
-        )
+                    if (selected.brake) R.string.hard_brake_detail else R.string.hard_accel_detail,
+                    "%.2f".format(selected.g), f.time(selected.at), f.speed(selected.speed),
+                ),
+                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(top = 8.dp),
+            )
+        }
     }
 }
 

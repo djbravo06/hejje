@@ -63,12 +63,12 @@ class HardEventsChartTest {
                 Surface {
                     var picked by remember { mutableStateOf<HardEvent?>(null) }
                     Box(Modifier.width(411.dp).padding(16.dp)) {
-                        HardEventsChart(events, t0, t0 + 600_000, picked, { picked = it; shown = it }, Formatter())
+                        HardEventsChart(events, t0, t0 + 600_000, picked, { picked = it; shown = it }, Formatter(), "Acceleration  1", "Braking  2 · up to 0.52 g")
                     }
                 }
             }
         }
-        rule.onNodeWithText("Tap a point for details").assertExists()
+        rule.onNodeWithText("Braking  2 · up to 0.52 g").assertExists()
         // The middle event sits half-way along the time axis.
         rule.onNodeWithContentDescription("1 / 2").performTouchInput { click(androidx.compose.ui.geometry.Offset(width * .5f, height * .9f)) }
         rule.waitForIdle()

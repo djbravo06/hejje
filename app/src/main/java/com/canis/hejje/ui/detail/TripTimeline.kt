@@ -201,7 +201,7 @@ private fun LegRow(leg: TimelineEntry.Leg, f: Formatter, onClick: () -> Unit) {
             Text(main, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!leg.circuity.isNaN()) {
                 Text(
-                    stringResource(R.string.tl_circuity, String.format(LocalConfiguration.current.locales[0], "%.2f", leg.circuity)),
+                    stringResource(R.string.tl_circuity, String.format(LocalConfiguration.current.locales[0], "%.1f", leg.circuity)),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

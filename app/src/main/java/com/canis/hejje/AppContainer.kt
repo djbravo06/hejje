@@ -26,7 +26,7 @@ import java.io.File
 class AppContainer(val app: Application) {
     companion object {
         private const val KEY_STATS_VERSION = "statsVersion"
-        const val STATS_VERSION = 4
+        const val STATS_VERSION = 5
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

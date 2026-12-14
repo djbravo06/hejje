@@ -209,3 +209,18 @@ interface RawDao {
     @Query("DELETE FROM raw_points")
     suspend fun deleteAll()
 }
+
+@Dao
+interface RoadSegmentDao {
+    @Query("SELECT * FROM road_segments ORDER BY createdAt")
+    fun observe(): Flow<List<RoadSegmentEntity>>
+
+    @Query("SELECT * FROM road_segments")
+    suspend fun all(): List<RoadSegmentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(segment: RoadSegmentEntity): Long
+
+    @Query("DELETE FROM road_segments WHERE id = :id")
+    suspend fun delete(id: Long)
+}
