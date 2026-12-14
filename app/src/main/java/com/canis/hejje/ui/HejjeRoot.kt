@@ -207,6 +207,7 @@ object Routes {
     fun section(tripId: Long, from: Long, to: Long) = "section/$tripId/$from/$to"
     fun part(tripId: Long) = "part/$tripId"
     fun segment(id: Long) = "segment/$id"
+    fun found(points: DoubleArray, name: String) = "found?pts=${points.joinToString(",")}&name=${android.net.Uri.encode(name)}"
     fun replay(tripId: Long) = "replay/$tripId"
     val TOP = setOf(TRIPS, INSIGHTS, SETTINGS)
 }
@@ -351,7 +352,7 @@ private fun MainScaffold(container: AppContainer, openTripId: Long?, openReplay:
                         ScreenBackground { TripsScreen(onTrip = { nav.navigate(Routes.trip(it)) }, onParked = { nav.navigate(Routes.PARKED) }) }
                     }
                     composable(Routes.INSIGHTS) {
-                        ScreenBackground { InsightsScreen(onTrip = { nav.navigate(Routes.trip(it)) }, onNewSegment = { nav.navigate(Routes.stretch()) }, onSegment = { nav.navigate(Routes.segment(it)) }) }
+                        ScreenBackground { InsightsScreen(onTrip = { nav.navigate(Routes.trip(it)) }, onNewSegment = { nav.navigate(Routes.stretch()) }, onSegment = { nav.navigate(Routes.segment(it)) }, onFound = { pts, name -> nav.navigate(Routes.found(pts, name)) }) }
                     }
                     composable(Routes.SETTINGS) { ScreenBackground { SettingsScreen(onOpen = { nav.navigate(it) }) } }
                     composable("trip/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { back ->
@@ -373,6 +374,19 @@ private fun MainScaffold(container: AppContainer, openTripId: Long?, openReplay:
                         val from = back.arguments?.getLong("trip")?.takeIf { it > 0 }
                         ScreenBackground {
                             StretchScreen(from, onBack = { nav.popBackStack() }, onSection = { id, a, b -> nav.navigate(Routes.section(id, a, b)) })
+                        }
+                    }
+                    composable(
+                        "found?pts={pts}&name={name}",
+                        arguments = listOf(navArgument("pts") { type = NavType.StringType; defaultValue = "" }, navArgument("name") { type = NavType.StringType; defaultValue = "" }),
+                    ) { back ->
+                        val pts = back.arguments?.getString("pts").orEmpty().split(",").mapNotNull { it.toDoubleOrNull() }.toDoubleArray()
+                        ScreenBackground {
+                            StretchScreen(
+                                null, onBack = { nav.popBackStack() }, preset = pts.takeIf { it.size == 4 },
+                                suggestedName = back.arguments?.getString("name")?.takeIf { it.isNotBlank() },
+                                onSection = { id, a, b -> nav.navigate(Routes.section(id, a, b)) },
+                            )
                         }
                     }
                     composable("segment/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { back ->

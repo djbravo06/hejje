@@ -52,6 +52,7 @@ data class StretchState(
  */
 class StretchViewModel(
     private val container: AppContainer, fromTrip: Long?, private val onlyTrip: Boolean = false, private val savedId: Long? = null,
+    private val preset: DoubleArray? = null,
 ) : ViewModel() {
     private var tracks: List<TripTrack> = emptyList()
     /** Every trip, to compare a segment of one trip with all drives through it. */
@@ -82,6 +83,10 @@ class StretchViewModel(
             val saved = savedId?.let { id -> container.db.roadSegments().all().firstOrNull { it.id == id } }
             if (saved != null) {
                 _state.update { it.copy(a = saved.aLat to saved.aLon, b = saved.bLat to saved.bLon, savedId = saved.id) }
+                search()
+            } else if (preset != null && preset.size == 4) {
+                // A segment found in the drives opens with its two points set.
+                _state.update { it.copy(a = preset[0] to preset[1], b = preset[2] to preset[3]) }
                 search()
             }
         }

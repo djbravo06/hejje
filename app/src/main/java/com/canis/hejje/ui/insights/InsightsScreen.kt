@@ -65,6 +65,9 @@ import com.canis.hejje.domain.PeriodInsights
 import com.canis.hejje.domain.PeriodKind
 import com.canis.hejje.domain.Periods
 import com.canis.hejje.domain.Places
+import com.canis.hejje.domain.Geo
+import com.canis.hejje.domain.NamedPlace
+import com.canis.hejje.domain.SegmentFinder
 import com.canis.hejje.domain.Stretches
 import com.canis.hejje.domain.TripSummary
 import com.canis.hejje.obd.ObdStats
@@ -99,6 +102,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
@@ -121,6 +125,18 @@ data class InsightsState(
 
 /** A saved segment and how long it usually takes. */
 data class SavedSegment(val id: Long, val name: String, val drives: Int, val typicalMs: Long?, val bestMs: Long?)
+
+/** A segment found in the drives, not saved yet: its two points, the places at its ends (if known) and its number. */
+class FoundRow(val points: DoubleArray, val from: String?, val to: String?, val number: Int, val drives: Int, val typicalMs: Long, val bestMs: Long)
+
+/** "Koramangala → Electronic City", "From Home", "To Office", "Around Koramangala" or "Segment 2". */
+@Composable
+fun FoundRow.title(): String = when {
+    from != null && to != null -> if (from == to) stringResource(R.string.segment_around, from) else stringResource(R.string.segment_from_to, from, to)
+    from != null -> stringResource(R.string.segment_from, from)
+    to != null -> stringResource(R.string.segment_to, to)
+    else -> stringResource(R.string.segment_untitled, number)
+}
 
 class InsightsViewModel(container: AppContainer) : ViewModel() {
     /** RPM bands of each trip that has OBD data, worked out from its stored segments once. */
@@ -169,13 +185,42 @@ class InsightsViewModel(container: AppContainer) : ViewModel() {
                 SavedSegment(s.id, s.name, summary?.passes?.size ?: 0, summary?.typicalMs, summary?.fastest?.durationMs)
             }
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The stretches driven most, found on the phone: first named from saved places and names already known, then looked up. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val found: StateFlow<List<FoundRow>> = combine(container.db.roadSegments().observe(), container.trips.trips) { saved, _ -> saved }
+        .transformLatest { saved ->
+            val tracks = container.trips.tracks()
+            val segments = SegmentFinder.find(tracks, saved.map { doubleArrayOf(it.aLat, it.aLon, it.bLat, it.bLon) })
+            if (segments.isEmpty()) { emit(emptyList()); return@transformLatest }
+            val places = container.db.zones().all().map { it.toPlace() }
+            suspend fun rows(lookUp: Boolean) = segments.mapIndexed { i, s ->
+                suspend fun name(lat: Double, lon: Double): String? = nearestPlace(lat, lon, places)
+                    ?: runCatching { if (lookUp) container.places.name(lat, lon) else container.places.cached(lat, lon) }.getOrNull()?.substringBefore(", ")
+                FoundRow(
+                    doubleArrayOf(s.aLat, s.aLon, s.bLat, s.bLon), name(s.aLat, s.aLon), name(s.bLat, s.bLon), i + 1,
+                    s.summary.passes.size, s.summary.typicalMs, s.summary.fastest.durationMs,
+                )
+            }
+            emit(rows(lookUp = false))
+            emit(rows(lookUp = true))
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** A saved place at or near this end (within [NAME_NEAR_M]), nearest first. */
+    private fun nearestPlace(lat: Double, lon: Double, places: List<NamedPlace>): String? =
+        places.map { it to Geo.distance(lat, lon, it.lat, it.lon) }
+            .filter { (p, d) -> d <= maxOf(p.radiusM, NAME_NEAR_M) }
+            .minByOrNull { it.second }?.first?.name
 }
 
+private const val NAME_NEAR_M = 500.0
+
 @Composable
-fun InsightsScreen(onTrip: (Long) -> Unit, onNewSegment: () -> Unit = {}, onSegment: (Long) -> Unit = {}) {
+fun InsightsScreen(onTrip: (Long) -> Unit, onNewSegment: () -> Unit = {}, onSegment: (Long) -> Unit = {}, onFound: (points: DoubleArray, name: String) -> Unit = { _, _ -> }) {
     val vm = hejjeViewModel { InsightsViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
     val segments by vm.segments.collectAsStateWithLifecycle()
+    val found by vm.found.collectAsStateWithLifecycle()
     val f = rememberFormatter(state.settings.miles)
     val haptics = rememberHaptics()
     var kind by rememberSaveable { mutableStateOf(PeriodKind.WEEK) }
@@ -350,10 +395,20 @@ fun InsightsScreen(onTrip: (Long) -> Unit, onNewSegment: () -> Unit = {}, onSegm
             item(key = "segments") {
                 Column(Modifier.padding(horizontal = ScreenPadding)) {
                     SectionTitle(stringResource(R.string.segments_title))
-                    if (segments.isEmpty()) {
+                    if (segments.isEmpty() && found.isEmpty()) {
                         Text(stringResource(R.string.segments_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    segments.forEach { s -> SegmentRow(s, f) { haptics.tick(); onSegment(s.id) } }
+                    segments.forEach { s -> SegmentRow(s.name, s.drives, s.typicalMs, s.bestMs, f) { haptics.tick(); onSegment(s.id) } }
+                    if (found.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.segments_found), style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = if (segments.isEmpty()) 0.dp else 12.dp, bottom = 2.dp),
+                        )
+                        found.forEach { s ->
+                            val title = s.title()
+                            SegmentRow(title, s.drives, s.typicalMs, s.bestMs, f) { haptics.tick(); onFound(s.points, title) }
+                        }
+                    }
                     OutlinedButton(onClick = { haptics.tick(); onNewSegment() }, modifier = Modifier.padding(top = 10.dp).heightIn(min = 48.dp)) {
                         Icon(HejjeIcons.Plus, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -504,17 +559,17 @@ private fun TripList(title: String?, trips: List<TripWithTags>, f: Formatter, on
 }
 
 @Composable
-private fun SegmentRow(s: SavedSegment, f: Formatter, onClick: () -> Unit) {
+private fun SegmentRow(name: String, drives: Int, typicalMs: Long?, bestMs: Long?, f: Formatter, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(s.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
             Text(
-                pluralStringResource(R.plurals.stretch_drives, s.drives, s.drives) +
-                    (s.typicalMs?.let { "  ·  " + stringResource(R.string.segment_usual, f.duration(it)) } ?: ""),
+                pluralStringResource(R.plurals.stretch_drives, drives, drives) +
+                    (typicalMs?.let { "  ·  " + stringResource(R.string.segment_usual, f.duration(it)) } ?: ""),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        s.bestMs?.let { Text(stringResource(R.string.segment_best, f.duration(it)), style = MaterialTheme.typography.labelMedium, color = LocalPalette.current.accentText) }
+        bestMs?.let { Text(stringResource(R.string.segment_best, f.duration(it)), style = MaterialTheme.typography.labelMedium, color = LocalPalette.current.accentText) }
         Icon(HejjeIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
     }
 }

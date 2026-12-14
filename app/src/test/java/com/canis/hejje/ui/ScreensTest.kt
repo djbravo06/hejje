@@ -388,6 +388,28 @@ class ScreensTest {
         app.container.food.showNext(null)
     }
 
+    @Test fun insights_findsSegmentsInTheDrives_andStarringOneSavesIt() {
+        await("This week")
+        rule.onNodeWithText("Insights").performClick()
+        await("Per trip")
+        scrollTo("New segment")
+        // Every seeded drive leaves Home on the same road: that stretch is found on the phone.
+        rule.waitUntil(30_000) { rule.mainClock.advanceTimeBy(500); rule.onAllNodesWithText("Found in your drives").fetchSemanticsNodes().isNotEmpty() }
+        scrollTo("Found in your drives")
+        rule.onAllNodesWithText("Home", substring = true).onFirst().assertExists()
+        shot("insights-found-segments")
+        rule.onAllNodesWithText(" drives  ·  usually", substring = true).onFirst().performClick()
+        await("Typical")
+        shot("found-segment")
+        rule.onNodeWithContentDescription("Save segment").performClick()
+        await("Save segment")
+        // The name is suggested from the places at its ends.
+        val name = rule.onNode(hasSetTextAction()).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+        assertTrue("suggested name: $name", name.contains("Home"))
+        rule.onNodeWithText("Save").performClick()
+        rule.waitUntil(10_000) { runBlocking { app.container.db.roadSegments().all().any { it.name == name } } }
+    }
+
     @Test fun tripMenu_statsForAPartPickedOnTheMap() {
         await("This week")
         rule.onAllNodesWithText("Home → Indiranagar").onFirst().performClick()

@@ -814,6 +814,12 @@
     <string name="segments_title">Segments</string>
     <string name="segments_empty">Save a segment from any trip to see how long it usually takes.</string>
     <string name="segments_new">New segment</string>
+    <string name="segments_found">Found in your drives</string>
+    <string name="segment_from_to">%1$s → %2$s</string>
+    <string name="segment_around">Around %1$s</string>
+    <string name="segment_from">From %1$s</string>
+    <string name="segment_to">To %1$s</string>
+    <string name="segment_untitled">Segment %1$d</string>
     <string name="segment_usual">usually %1$s</string>
     <string name="segment_best">best %1$s</string>
     <string name="segment_title">Segment</string>

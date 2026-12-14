@@ -89,8 +89,13 @@ fun StretchScreen(
     onSection: (tripId: Long, from: Long, to: Long) -> Unit,
     partOfTrip: Boolean = false,
     savedId: Long? = null,
+    /** A segment found in the drives: its two points (aLat, aLon, bLat, bLon) and a name to suggest. */
+    preset: DoubleArray? = null,
+    suggestedName: String? = null,
 ) {
-    val vm = hejjeViewModel(key = "stretch-$fromTrip-$partOfTrip-$savedId") { StretchViewModel(it, fromTrip, onlyTrip = partOfTrip, savedId = savedId) }
+    val vm = hejjeViewModel(key = "stretch-$fromTrip-$partOfTrip-$savedId-${preset?.joinToString()}") {
+        StretchViewModel(it, fromTrip, onlyTrip = partOfTrip, savedId = savedId, preset = preset)
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by LocalContainer.current.settings.data.collectAsStateWithLifecycle()
     val f = rememberFormatter(settings.miles)
@@ -255,7 +260,7 @@ fun StretchScreen(
         }
     }
     if (naming) {
-        var name by remember { mutableStateOf("") }
+        var name by remember { mutableStateOf(suggestedName.orEmpty()) }
         val colors = MaterialTheme.colorScheme
         ModalBottomSheet(onDismissRequest = { naming = false }, containerColor = colors.surfaceContainerLow) {
             Column(Modifier.padding(horizontal = ScreenPadding).padding(bottom = 24.dp)) {
