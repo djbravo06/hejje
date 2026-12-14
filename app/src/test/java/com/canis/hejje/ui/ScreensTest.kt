@@ -105,7 +105,7 @@ class ScreensTest {
         ).forEach { c.db.log().insert(it) }
         c.settings.update {
             // No place-name lookups over the internet in tests.
-            it.copy(onboardingDone = true, placeLookup = false, parkedLat = 12.975, parkedLon = 77.605, parkedAt = System.currentTimeMillis() - 2 * hour, carName = "My Car", carAddress = "00:11:22:33:44:55")
+            it.copy(onboardingDone = true, placeLookup = false, parkedLat = 12.975, parkedLon = 77.605, parkedAt = System.currentTimeMillis() - 2 * hour, carName = "My Car", carAddress = "00:11:22:33:44:55", obdEnabled = false, zonesInApp = false, miles = false)
         }
     }
 
@@ -422,8 +422,10 @@ class ScreensTest {
         // The same two points on every drive.
         rule.onNodeWithText("All drives", substring = true).performClick()
         // Every drive is searched off the main thread, a moment after the points settle.
-        rule.waitUntil(60_000) { rule.mainClock.advanceTimeBy(500); rule.waitForIdle(); rule.onAllNodesWithText("Each drive").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(60_000) { rule.mainClock.advanceTimeBy(500); rule.waitForIdle(); rule.onAllNodesWithText("Typical").fetchSemanticsNodes().isNotEmpty() }
         shot("segment-all-drives")
+        scrollTo("Each drive")
+        scrollTo("This drive")
         rule.onNodeWithText("This drive").performClick()
         await("Show stats")
         rule.onNodeWithText("Show stats").performClick()
