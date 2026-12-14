@@ -1,5 +1,8 @@
 package com.canis.hejje.ui.detail
 
+import com.canis.hejje.data.PlaceRepository
+import com.canis.hejje.domain.Places
+import com.canis.hejje.ui.share.TripReport
 import androidx.compose.material3.HorizontalDivider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -156,6 +159,7 @@ fun TripDetailScreen(
     val msgMerged = stringResource(R.string.detail_merged)
     val msgFailed = stringResource(R.string.detail_edit_failed)
     val msgGpxSaved = stringResource(R.string.detail_gpx_saved)
+    val msgPdfSaved = stringResource(R.string.detail_pdf_saved)
     val shareTitle = stringResource(R.string.action_share)
     val labelDistance = stringResource(R.string.stat_distance)
     val labelDuration = stringResource(R.string.stat_duration)
@@ -176,6 +180,57 @@ fun TripDetailScreen(
     val trip = item?.trip
     val places = com.canis.hejje.ui.LocalPlaces.current
     val title = trip?.let { tripTitle(it, f, places) }.orEmpty()
+    val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val t = state.item?.trip
+        val s = state.stats
+        if (uri == null || t == null || s == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val hidden = vm.zones()
+            val names = vm.timelineNames.names.value
+            // Hidden places stay out of the report, as on the share card: the route is cut and their names left out.
+            fun named(lat: Double, lon: Double, name: String?) = if (PrivacyZones.inside(lat, lon, hidden)) context.getString(R.string.pdf_private) else name
+            val content = TripReport.Content(
+                title = if (PrivacyZones.inside(t.startLat, t.startLon, hidden) || PrivacyZones.inside(t.endLat, t.endLon, hidden)) {
+                    Insights.dayOf(t.startTime, ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
+                } else title,
+                date = Insights.dayOf(t.startTime, ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy")) + "  ·  " + f.time(t.startTime) + " – " + f.time(t.endTime),
+                stats = s, cruising = t.cruising,
+                routes = state.segments.flatMap { PrivacyZones.trim(it.data.route, hidden) },
+                timeline = state.timeline.map { e ->
+                    when (e) {
+                        is TimelineEntry.Point -> {
+                            val kind = context.getString(
+                                when (e.kind) { TimelineEntry.Kind.START -> R.string.tl_start; TimelineEntry.Kind.PARKED -> R.string.stop_parked; TimelineEntry.Kind.END -> R.string.tl_finish },
+                            )
+                            val name = named(
+                                e.lat, e.lon,
+                                Places.placeAt(e.lat, e.lon, places)?.name
+                                    ?: (if (e.kind == TimelineEntry.Kind.START) t.startPlace else null)
+                                    ?: (if (e.kind == TimelineEntry.Kind.END) t.endPlace else null)
+                                    ?: names[PlaceRepository.keyOf(e.lat, e.lon)],
+                            )
+                            TripReport.Row(f.time(e.time), name ?: kind, if (e.kind == TimelineEntry.Kind.PARKED) kind + " · " + f.duration(e.durationMs) else kind)
+                        }
+                        is TimelineEntry.Leg -> TripReport.Row(
+                            "", "",
+                            listOf(
+                                f.distance(e.distanceM), f.duration(e.end - e.start),
+                                context.getString(R.string.tl_avg, f.speed(e.avgSpeed)), context.getString(R.string.tl_top, f.speed(e.maxSpeed)),
+                            ).joinToString(" · "),
+                        )
+                    }
+                },
+                speeds = state.chart.speeds, alts = state.chart.alts,
+                events = HardEvents.of(state.segments).filterNot { PrivacyZones.inside(it.lat, it.lon, hidden) },
+                obd = if (state.settings.obdEnabled) state.obd else null,
+                baro = t.baro, tags = item?.tags?.map { it.name }.orEmpty(), note = t.note,
+            )
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { context.contentResolver.openOutputStream(uri)!!.use { TripReport.write(context, content, f, it) } }.isSuccess
+            }
+            undo.show(if (ok) msgPdfSaved else msgFailed)
+        }
+    }
     // A stop or leg tapped in the timeline: where the map flies to, and the stop's spot.
     var focus by remember { mutableStateOf<List<Pair<Double, Double>>?>(null) }
     // Naming a parked stop from the timeline.
@@ -462,6 +517,10 @@ fun TripDetailScreen(
                         entry(R.string.detail_split, state.chart.size > 2) { editPoint = state.chart.size / 2; edit = EditMode.SPLIT }
                         entry(R.string.detail_merge, state.previous != null || state.next != null) { merging = true }
                         HorizontalDivider()
+                        entry(R.string.detail_export_pdf, state.stats != null) {
+                            val day = trip?.let { Insights.dayOf(it.startTime, ZoneId.systemDefault()) } ?: LocalDate.now()
+                            pdf.launch("hejje-$day-${trip?.let { f.time(it.startTime).replace(":", "") }}.pdf")
+                        }
                         entry(R.string.detail_export_gpx) {
                             val day = trip?.let { Insights.dayOf(it.startTime, ZoneId.systemDefault()) } ?: LocalDate.now()
                             gpx.launch("hejje-$day-${trip?.let { f.time(it.startTime).replace(":", "") }}.gpx")

@@ -302,6 +302,7 @@
     <string name="detail_split_hint">Drag to the moment where the second trip should begin.</string>
     <string name="detail_merge_previous">Merge with previous trip</string>
     <string name="detail_merge_next">Merge with next trip</string>
+    <string name="detail_export_pdf">Export as PDF</string>
     <string name="detail_export_gpx">Export as GPX</string>
     <string name="part_intro">Tap where the segment starts on the trip\'s route, then where it ends. The order does not matter.</string>
     <string name="part_pick_start">Tap where the segment starts</string>
@@ -850,4 +851,15 @@
     <string name="detail_merge">Merge with another trip</string>
     <string name="detail_merge_previous_at">Trip before, %1$s</string>
     <string name="detail_merge_next_at">Trip after, %1$s</string>
+    <string name="detail_pdf_saved">PDF saved</string>
+    <string name="pdf_report">Trip report</string>
+    <string name="pdf_page">Page %1$d of %2$d</string>
+    <string name="pdf_made">Recorded with Hejje Guruthu %1$s</string>
+    <string name="pdf_private">Private place</string>
+    <string name="pdf_tags">Tags: %1$s</string>
+    <string name="pdf_note">Note: %1$s</string>
+    <string name="pdf_col_time">Time</string>
+    <string name="pdf_col_event">Event</string>
+    <string name="pdf_col_force">Force</string>
+    <string name="pdf_col_speed">Speed</string>
 </resources>

@@ -231,8 +231,8 @@ object ShareCard {
     }
 
     /** The route coloured by speed, on a soft glow, with the start and finish flags. */
-    private fun drawRoute(context: Context, canvas: Canvas, pieces: List<Route>, area: RectF) {
-        val palette = DarkPalette
+    /** The route coloured by speed, with start and finish flags; [k] scales line widths (1 = the share card). */
+    internal fun drawRoute(context: Context, canvas: Canvas, pieces: List<Route>, area: RectF, k: Float = 1f, palette: com.canis.hejje.ui.theme.Palette = DarkPalette, glow: Boolean = true) {
         val lats = pieces.flatMap { it.lat.asList() }
         val lons = pieces.flatMap { it.lon.asList() }
         if (lats.isEmpty()) return
@@ -256,14 +256,14 @@ object ShareCard {
         }
         // Glow, then a dark casing, then the line coloured by speed.
         stroke.color = (palette.accent.toArgb() and 0x00FFFFFF) or 0x55000000
-        stroke.strokeWidth = 34f
-        stroke.maskFilter = BlurMaskFilter(26f, BlurMaskFilter.Blur.NORMAL)
-        paths.forEach { canvas.drawPath(it, stroke) }
+        stroke.strokeWidth = 34f * k
+        stroke.maskFilter = BlurMaskFilter(26f * k, BlurMaskFilter.Blur.NORMAL)
+        if (glow) paths.forEach { canvas.drawPath(it, stroke) }
         stroke.maskFilter = null
-        stroke.color = 0xFF0E1012.toInt()
-        stroke.strokeWidth = 20f
+        stroke.color = palette.routeCasing.toArgb()
+        stroke.strokeWidth = 20f * k
         paths.forEach { canvas.drawPath(it, stroke) }
-        stroke.strokeWidth = 11f
+        stroke.strokeWidth = 11f * k
         for (r in pieces) {
             for (i in 1 until r.size) {
                 stroke.color = palette.speedColor((r.v[i - 1] + r.v[i]) / 2).toArgb()
@@ -273,7 +273,7 @@ object ShareCard {
         val first = pieces.first { it.size > 0 }
         val last = pieces.last { it.size > 0 }
         val ink = 0xFFECE9E6.toInt()
-        val size = 2.6f
+        val size = 2.6f * k
         val start = Flags.bitmap(context, false, palette.accent.toArgb(), palette.routeCasing.toArgb(), ink, size)
         val finish = Flags.bitmap(context, true, palette.accent.toArgb(), palette.routeCasing.toArgb(), ink, size)
         val base = Flags.BASE_DP * size
