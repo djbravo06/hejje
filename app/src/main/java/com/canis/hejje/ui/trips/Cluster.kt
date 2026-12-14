@@ -49,6 +49,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalConfiguration
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import com.canis.hejje.R
 import com.canis.hejje.data.SettingsData
 import com.canis.hejje.domain.Formatter
+import com.canis.hejje.domain.Totals
 import com.canis.hejje.food.NextStop
 import com.canis.hejje.recording.LiveState
 import com.canis.hejje.recording.TraceState
@@ -139,96 +141,50 @@ internal val Dash: DashColors
     @Composable @ReadOnlyComposable get() = if (LocalPalette.current.isDark) DarkDash else LightDash
 
 /**
- * Top of the Trips tab, styled as an instrument cluster: the wordmark, this week's distance on a
- * rolling odometer, this week's trip count and the parked car as a lit "P". While a drive is
- * recorded it grows into the live cluster (speedometer, compass with the route, trip odometer).
+ * Top of the Trips tab. Parked: this week's distance, where the car is and a labelled Start.
+ * While a drive is recorded it becomes the dark drive card: one big speed figure and little else.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InstrumentCluster(
-    weekDistanceM: Double,
-    weekTrips: Int,
+    week: Totals,
     settings: SettingsData,
     live: LiveState?,
     f: Formatter,
     onParked: () -> Unit,
+    onStart: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
-    trace: TraceState = TraceState.EMPTY,
+    parkedPlace: String? = null,
     next: NextStop? = null,
     obd: com.canis.hejje.obd.ObdLive? = null,
 ) {
     val radius = 24.dp
     val shape = RoundedCornerShape(radius)
     val dash = Dash
-    val locale = LocalConfiguration.current.locales[0]
-    // Kept while the live cluster fades out after the drive ends.
+    // Kept while the drive card fades out after the drive ends.
     var lastLive by remember { mutableStateOf(live) }
     if (live != null) lastLive = live
+    val driving = live != null
     Box(
         modifier.fillMaxWidth()
             // A soft, short shadow that fades out within the spacing around the panel.
             .shadow(6.dp, shape, ambientColor = dash.panelAmbient, spotColor = dash.panelSpot)
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(Dash.panelTop, Dash.panelBottom)))
-            .border(1.dp, Dash.edge, shape)
+            .background(if (driving) SolidColor(Drive.panel) else Brush.verticalGradient(listOf(Dash.panelTop, Dash.panelBottom)))
+            .border(1.dp, if (driving) Drive.edge else Dash.edge, shape)
             .drawBehind {
                 // A thin light edge along the top, as on a raised panel.
-                val inset = radius.toPx()
-                drawLine(dash.highlight, Offset(inset, 1f), Offset(size.width - inset, 1f), 1.dp.toPx())
+                if (!driving) {
+                    val inset = radius.toPx()
+                    drawLine(dash.highlight, Offset(inset, 1f), Offset(size.width - inset, 1f), 1.dp.toPx())
+                }
             }
             .animateContentSize(tween(if (LocalReduceMotion.current) 0 else 450, easing = FastOutSlowInEasing)),
     ) {
-        Crossfade(live != null, label = "cluster") { recording ->
+        Crossfade(driving, label = "cluster") { recording ->
             val shown = lastLive
-            if (recording && shown != null) {
-                LiveCluster(shown, trace, next, f, onStop, obd)
-            } else {
-                Row(
-                    Modifier.padding(start = 22.dp, end = 18.dp, top = 22.dp, bottom = 22.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Wordmark(
-                        MaterialTheme.typography.displaySmall.copy(color = dash.text, shadow = dash.wordShadow), dash.accent,
-                        Modifier.weight(1f).semantics { heading() },
-                        autoSize = TextAutoSize.StepBased(minFontSize = 22.sp, maxFontSize = 72.sp, stepSize = 2.sp),
-                    )
-                    // The odometer keeps its full width; the wordmark shrinks to make room on small screens.
-                    Column(Modifier.width(IntrinsicSize.Min), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            stringResource(R.string.this_week).uppercase(locale),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 1.6.sp),
-                            color = Dash.accent, maxLines = 1,
-                        )
-                        Odometer(weekDistanceM, f, rolling = false)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TripChip(weekTrips)
-                            if (settings.parkedLat != null && settings.parkedLon != null) {
-                                // Keeps counting ("2 min ago" → "3 min ago") while the screen is open.
-                                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                                LaunchedEffect(Unit) {
-                                    while (true) {
-                                        delay(30_000)
-                                        now = System.currentTimeMillis()
-                                    }
-                                }
-                                Chip(onClick = onParked, description = stringResource(R.string.parked_open)) {
-                                    Indicator("P", lit = true)
-                                    Text(f.relative(settings.parkedAt, now), style = chipText, color = Dash.text, maxLines = 1)
-                                    Icon(HejjeIcons.ChevronRight, null, Modifier.size(14.dp), tint = Dash.muted)
-                                }
-                            } else {
-                                Text(
-                                    stringResource(if (settings.carAddress != null && settings.autoRecord) R.string.summary_idle_auto else R.string.summary_idle_setup),
-                                    style = chipText, color = Dash.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(vertical = 8.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            if (recording && shown != null) DriveCard(shown, next, f, onStop, obd, settings.maxRpm)
+            else IdleCard(week, settings, parkedPlace, f, onParked, onStart)
         }
     }
 }
@@ -258,20 +214,9 @@ internal fun Chip(onClick: (() -> Unit)? = null, description: String? = null, co
     )
 }
 
-@Composable
-private fun TripChip(trips: Int) {
-    val label = stringResource(R.string.cluster_trip)
-    Chip {
-        Box(
-            Modifier.border(1.dp, Dash.muted, RoundedCornerShape(5.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
-        ) { Text(label, style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp), color = Dash.muted) }
-        Text(trips.toString(), style = chipText, color = Dash.text)
-    }
-}
-
 /** A warning-light style indicator, e.g. the lit "P" for the parked car. */
 @Composable
-private fun Indicator(letter: String, lit: Boolean) {
+internal fun Indicator(letter: String, lit: Boolean) {
     val shape = RoundedCornerShape(6.dp)
     Box(
         Modifier.size(20.dp)

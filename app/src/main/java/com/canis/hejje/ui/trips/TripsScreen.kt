@@ -112,7 +112,6 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     // Collected separately: it changes with every GPS fix and must not redraw the whole list.
     val live by vm.live.collectAsStateWithLifecycle()
-    val trace by vm.trace.collectAsStateWithLifecycle()
     val next by vm.next.collectAsStateWithLifecycle()
     val obd by container.obd.live.collectAsStateWithLifecycle()
     val f = rememberFormatter(state.settings.miles)
@@ -145,9 +144,6 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit) {
                 IconButton(onClick = { searching = !searching; if (!searching) vm.search("") }) {
                     Icon(if (searching) HejjeIcons.Close else HejjeIcons.Search, stringResource(if (searching) R.string.action_close_search else R.string.action_search))
                 }
-                if (live == null) {
-                    IconButton(onClick = start) { Icon(HejjeIcons.Record, stringResource(R.string.action_start_recording)) }
-                }
             }
         }
         AnimatedVisibility(searching) {
@@ -161,8 +157,8 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "summary") {
                 InstrumentCluster(
-                    weekDistanceM = state.week.distanceM, weekTrips = state.week.trips, settings = state.settings, live = live, f = f,
-                    onParked = onParked, onStop = { haptics.confirm(); vm.stopRecording() }, trace = trace, next = next,
+                    week = state.week, settings = state.settings, live = live, f = f, parkedPlace = state.parkedPlace,
+                    onParked = onParked, onStart = start, onStop = { haptics.confirm(); vm.stopRecording() }, next = next,
                     obd = obd.takeIf { state.settings.obdEnabled && it.status != com.canis.hejje.obd.ObdStatus.OFF },
                     // Same side margins as the trip cards; the vertical space lets the shadow fade out.
                     modifier = Modifier.padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 12.dp),

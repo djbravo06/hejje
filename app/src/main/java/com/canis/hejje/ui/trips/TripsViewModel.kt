@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.canis.hejje.AppContainer
 import com.canis.hejje.data.SettingsData
 import com.canis.hejje.data.db.TripWithTags
+import com.canis.hejje.domain.Geo
 import com.canis.hejje.domain.Insights
 import com.canis.hejje.domain.Totals
 import com.canis.hejje.food.NextStop
@@ -39,6 +40,8 @@ data class TripsState(
     val query: String = "",
     val week: Totals = Totals(),
     val settings: SettingsData = SettingsData(),
+    /** Name of the place where the newest drive ended, when the car is still parked there. */
+    val parkedPlace: String? = null,
 )
 
 class TripsViewModel(private val container: AppContainer) : ViewModel() {
@@ -83,6 +86,7 @@ class TripsViewModel(private val container: AppContainer) : ViewModel() {
             query = f.query,
             week = Totals(week.size, week.sumOf { it.trip.distanceM }, week.sumOf { it.trip.movingMs }, week.sumOf { it.trip.totalMs }),
             settings = settings,
+            parkedPlace = parkedPlace(trips.maxByOrNull { it.trip.endTime }?.trip, settings),
         )
     }.flowOn(Dispatchers.Default) // filtering and grouping every trip stays off the main thread
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TripsState())
@@ -95,3 +99,13 @@ class TripsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun stopRecording() = container.controller.manualStop()
 }
+
+/** The newest drive's end, named, if the parked car is still within [PARKED_NEAR_M] of it. */
+internal fun parkedPlace(newest: com.canis.hejje.data.db.TripEntity?, settings: SettingsData): String? {
+    val lat = settings.parkedLat ?: return null
+    val lon = settings.parkedLon ?: return null
+    if (newest == null || Geo.distance(newest.endLat, newest.endLon, lat, lon) > PARKED_NEAR_M) return null
+    return newest.endPlace?.substringBefore(", ")
+}
+
+private const val PARKED_NEAR_M = 300.0

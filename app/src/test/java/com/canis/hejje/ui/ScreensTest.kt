@@ -139,7 +139,7 @@ class ScreensTest {
         await("This week")
         rule.onNodeWithText("This week", substring = true, ignoreCase = true).assertIsDisplayed()
         rule.onNodeWithText(newestDay()).assertIsDisplayed()
-        rule.onNodeWithContentDescription("Parked car location", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Parked", substring = true).assertIsDisplayed()
         assertEquals(6, runBlocking { app.container.trips.all().size })
         shot("trips-light")
     }
@@ -439,7 +439,7 @@ class ScreensTest {
 
     @Test fun parkedCar_offersNavigation() {
         await("This week")
-        rule.onNodeWithContentDescription("Parked car location", substring = true).performClick()
+        rule.onNodeWithText("Parked", substring = true).performClick()
         await("Navigate back")
         shot("parked-light")
     }
