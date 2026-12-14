@@ -30,6 +30,7 @@ GitHub release), and the privacy policy is published.
 > SEE EVERY TRIP CLEARLY
 > • Speed, elevation and braking charts linked to the map; average, cruising and top speed
 > • Insights by week, month or year; segments to compare every drive on a road
+> • Ask about your drives: "best time from Home to Office", "time on the flyover today"
 > • Export a trip as a PDF report
 >
 > STOPS YOU REMEMBER

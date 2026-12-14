@@ -33,3 +33,10 @@ Segments: "Measure a stretch" and "Stats for part of this trip" are one feature.
 ## Trip PDF (done)
 
 A4 report (ISO 216, 48 pt margins) in the trip page's order: title, route map, headline figures, timeline, speed, elevation, driving style, engine, route. Hidden places stay hidden.
+
+## Ask (Insights)
+
+- One field at the top of Insights, "Ask about your drives". Example and recent questions show as chips only while the field is in use (Rams: nothing extra on screen otherwise).
+- Rules, not AI: dates, places and the kind of question are read from the words; every figure comes from the stored trips. When unsure it says so and offers questions to tap (Nielsen #9, no silent guesses).
+- One answer card: a headline figure, a few facts (rows that open a trip are 48 dp, WCAG 2.5.8), optional bars or map, and buttons to open the segment or list the drives.
+- Roads and places it doesn't know are looked up on OpenStreetMap by name, only with "Look up place names" on; a road becomes a segment of the part the drives used.

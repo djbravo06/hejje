@@ -20,6 +20,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -408,6 +410,38 @@ class ScreensTest {
         assertTrue("suggested name: $name", name.contains("Home"))
         rule.onNodeWithText("Save").performClick()
         rule.waitUntil(10_000) { runBlocking { app.container.db.roadSegments().all().any { it.name == name } } }
+    }
+
+    @Test fun insights_ask_answersQuestionsAboutTheDrives() {
+        await("This week")
+        rule.onNodeWithText("Insights").performClick()
+        await("Per trip")
+        rule.onNodeWithText("Ask about your drives").performClick()
+        // Examples with this phone's own places while the field is empty.
+        rule.waitUntil(10_000) { rule.mainClock.advanceTimeBy(200); rule.onAllNodesWithText("Best time from Home to Office").fetchSemanticsNodes().isNotEmpty() }
+        shot("ask-examples")
+        fun ask(q: String) {
+            rule.onNode(hasSetTextAction()).performTextClearance()
+            rule.onNode(hasSetTextAction()).performTextInput(q)
+            rule.onNode(hasSetTextAction()).performImeAction()
+            rule.waitUntil(20_000) { rule.mainClock.advanceTimeBy(300); rule.onAllNodesWithContentDescription("Close answer").fetchSemanticsNodes().isNotEmpty() }
+        }
+        ask("When did I last go to nandi hils")
+        await("Nandi Hills")
+        shot("ask-last-visit")
+        rule.onAllNodesWithText("days ago", substring = true).onFirst().assertExists()
+        ask("how far did i drive this week")
+        await("This week")
+        rule.onAllNodesWithText("Show drives", substring = true).onFirst().performClick()
+        await("Hide drives")
+        shot("ask-totals")
+        ask("what is the weather")
+        await("not sure")
+        shot("ask-not-sure")
+        // A question that was understood is kept as a recent one.
+        rule.onNodeWithContentDescription("Close answer").performClick()
+        rule.onNode(hasSetTextAction()).performClick()
+        rule.waitUntil(10_000) { rule.mainClock.advanceTimeBy(200); rule.onAllNodesWithText("how far did i drive this week").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun tripMenu_aPartAcrossAStopWithTheEngineOff_isFound() {
