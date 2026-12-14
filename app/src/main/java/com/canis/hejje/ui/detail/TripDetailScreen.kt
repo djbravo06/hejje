@@ -99,6 +99,8 @@ import com.canis.hejje.ui.map.TripMap
 import com.canis.hejje.ui.rememberFormatter
 import com.canis.hejje.ui.share.ShareCard
 import com.canis.hejje.ui.theme.LocalPalette
+import com.canis.hejje.domain.HardEvent
+import com.canis.hejje.domain.HardEvents
 import com.canis.hejje.ui.trips.tripTitle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -379,7 +381,14 @@ fun TripDetailScreen(
                             }
                         }
                     }
-                    item(key = "stats") { StatsSections(stats, trip.baro, f) }
+                    item(key = "stats") {
+                        val events = remember(state.segments) { HardEvents.of(state.segments) }
+                        StatsSections(stats, trip.baro, f, events) { e ->
+                            // Show where it happened on the map.
+                            spot = e?.let { it.lat to it.lon }
+                            focus = e?.let { listOf(it.lat to it.lon) }
+                        }
+                    }
                 }
             }
         }
@@ -521,7 +530,11 @@ private fun OverlayButton(icon: ImageVector, description: String, onClick: () ->
 
 /** Everything below the headline numbers; shared by a trip and a section of one (a stretch). */
 @Composable
-internal fun StatsSections(s: TripStats, baro: Boolean, f: Formatter) {
+internal fun StatsSections(
+    s: TripStats, baro: Boolean, f: Formatter,
+    events: List<HardEvent> = emptyList(), onEvent: (HardEvent?) -> Unit = {},
+) {
+    var picked by remember(events) { mutableStateOf<HardEvent?>(null) }
     Column {
         SectionTitle(stringResource(R.string.detail_time))
         StatRow {
@@ -569,6 +582,11 @@ internal fun StatsSections(s: TripStats, baro: Boolean, f: Formatter) {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
         )
+        // Every hard acceleration and braking by how hard it was; none, no graph.
+        if (events.isNotEmpty()) {
+            SectionTitle(stringResource(R.string.hard_chart_title))
+            HardEventsChart(events, s.start, s.end, picked, { picked = it; onEvent(it) }, f)
+        }
 
         SectionTitle(stringResource(R.string.detail_route_shape))
         RouteShapeTiles(s.shape, f)

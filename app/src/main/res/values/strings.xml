@@ -152,6 +152,12 @@
     <string name="stat_moving">Moving</string>
     <string name="stat_idle">Idle, engine on</string>
     <string name="stat_total_time">Total time</string>
+    <string name="hard_chart_title">Hard acceleration and braking</string>
+    <string name="hard_accel_short">Acceleration</string>
+    <string name="hard_brake_short">Braking</string>
+    <string name="hard_tap_hint">Tap a point for details</string>
+    <string name="hard_brake_detail">Hard braking · %1$s g · %2$s · at %3$s</string>
+    <string name="hard_accel_detail">Hard acceleration · %1$s g · %2$s · at %3$s</string>
     <string name="stat_hard_value">%1$d · up to %2$s g</string>
     <string name="stat_stopped">Parked</string>
     <string name="stat_day_night">Day / night</string>
