@@ -164,7 +164,7 @@ class ScreensTest {
         await("Per trip")
         shot("small-insights")
         rule.onNodeWithText("Settings").performClick()
-        await("Car Bluetooth device")
+        await("Places and privacy")
         shot("small-settings")
         // The live cluster, recording.
         rule.onNodeWithText("Trips").performClick()
@@ -270,10 +270,13 @@ class ScreensTest {
     @Test fun settings_andRecordingHealth() {
         await("This week")
         rule.onNodeWithText("Settings").performClick()
-        await("Car Bluetooth device")
+        await("Places and privacy")
         shot("settings-light-1")
-        scrollTo("Delete all data")
+        rule.onNodeWithText("Backup").performClick()
+        await("Delete all data")
         shot("settings-light-2")
+        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithText("Recording").performClick()
         scrollTo("Recording health")
         rule.onNodeWithText("Recording health").performClick()
         await("Battery: unrestricted")
@@ -286,7 +289,8 @@ class ScreensTest {
         runBlocking { app.container.settings.update { it.copy(obdEnabled = true, fuelLearned = true) } }
         await("This week")
         rule.onNodeWithText("Settings").performClick()
-        await("Car Bluetooth device")
+        await("Places and privacy")
+        rule.onNodeWithText("Display").performClick()
         scrollTo("Fuel colour red")
         // Auto-adjust is on: the values set by hand say when they apply.
         rule.onNodeWithText("25 km/L and better · when auto-adjust is off").assertIsDisplayed()
@@ -307,8 +311,9 @@ class ScreensTest {
     @Test fun places_listAndEditor() {
         await("This week")
         rule.onNodeWithText("Settings").performClick()
-        await("Car Bluetooth device")
-        scrollTo("Places")
+        await("Places and privacy")
+        rule.onNodeWithText("Places and privacy").performClick()
+        await("Places")
         rule.onNodeWithText("Places").performClick()
         await("Name the places you drive to")
         shot("places")
@@ -507,17 +512,14 @@ class OnboardingTest {
         shot("onboarding-2")
         // Skip every step; the app must still be usable without any permission.
         var guard = 0
-        while (rule.onAllNodesWithText("You are all set").fetchSemanticsNodes().isEmpty() && guard++ < 12) {
+        while (rule.onAllNodesWithText("This week").fetchSemanticsNodes().isEmpty() && guard++ < 12) {
             // The background-location notice Play reviews, shot so its wording can be checked.
             if (rule.onAllNodesWithText("Allow it all the time").fetchSemanticsNodes().isNotEmpty()) shot("onboarding-background")
-            val skip = listOf("Skip for now", "Choose later", "Continue").firstOrNull { rule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+            val skip = listOf("Skip for now", "Choose later", "Continue", "Open the app").firstOrNull { rule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText(skip ?: break).performClick()
             rule.mainClock.advanceTimeBy(600)
             rule.waitForIdle()
         }
-        await("You are all set")
-        shot("onboarding-done")
-        rule.onNodeWithText("Open the app").performClick()
         await("This week")
         rule.waitUntil(10_000) { rule.onAllNodesWithText("No trips yet", substring = true).fetchSemanticsNodes().isNotEmpty() }
         shot("trips-empty")

@@ -22,20 +22,21 @@
 - Prefer to tap? Use the Start button or the "Record drive" Quick Settings tile.
 
 **Feels like a dashboard**
-- A live instrument cluster while you drive: a speedometer up to 200 that changes colour with speed, a compass, a rolling odometer and your next stop.
+- A calm drive card while you drive: one big speed figure, distance and time, and one line for what matters now (next stop, or an engine warning only when something is wrong).
 - Speed comes from GPS plus the phone's motion sensors, so it reacts fast and reads zero when you've stopped.
 
 **Every trip, in detail**
 - A map of the route, coloured by speed.
 - A timeline of the drive: start, stops along the way, finish.
-- A speed chart. Tap any moment to see where you were.
+- Speed, elevation and hard acceleration/braking charts, linked to the map: tap or drag any of them to see where you were.
+- Average, cruising (the speed you held longest) and top speed.
 - Tags (Commute, Errand, Road trip, Work, or your own), notes and search.
-- A picture of the trip to share, with private places hidden.
+- A picture of the trip to share, or a full A4 PDF report, with private places hidden.
 
 **Insights**
-- Totals for this week, this month and all time.
-- A driving calendar and highlights such as your longest trip, top speed and streaks.
-- **Measure a stretch:** pick two points on a road you drive often and compare every drive between them.
+- Pick a week, month, year or all time and step back through earlier ones; every section follows it.
+- Overview with a comparison to last period, highlights, a driving calendar, when, how and where you drive.
+- **Segments:** pick two points on a road (from a trip or from Insights), see this drive's stats and compare every drive between them. Save the ones you drive often.
 
 **Stop reminders**
 - Name a stop after you park: food, coffee, or whatever you like.

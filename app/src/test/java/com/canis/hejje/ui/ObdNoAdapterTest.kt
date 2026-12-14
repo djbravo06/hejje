@@ -154,7 +154,7 @@ class ObdNoAdapterTest {
         // The trip is saved while another screen is open: the trips list changing shape while it is
         // laid out (the first trip replacing "no trips yet") trips Compose's lazy list in tests.
         rule.onNodeWithText("Settings").performClick()
-        await("Car Bluetooth device")
+        await("Places and privacy")
         rule.runOnIdle { controller.manualStop() }
         rule.waitUntil(15_000) { obd.live.value.status == ObdStatus.OFF }
         rule.waitUntil(20_000) { runBlocking { app.container.db.trips().all().size } == 1 }
@@ -173,7 +173,8 @@ class ObdNoAdapterTest {
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         await("This week")
         rule.onNodeWithText("Settings").performClick()
-        await("Car Bluetooth device")
+        await("Places and privacy")
+        rule.onNodeWithText("Recording").performClick()
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Recording health"))
         rule.onNodeWithText("Recording health").performClick()
         await("Battery")

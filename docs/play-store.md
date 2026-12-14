@@ -25,7 +25,12 @@ GitHub release), and the privacy policy is published.
 >
 > MADE FOR REAL TRAFFIC
 > • Measures crawling and stop-and-go traffic with your phone's motion sensors as well as GPS
-> • A live dashboard while you drive: speedometer, compass with your route, trip odometer
+> • A calm drive card: one big speed figure, distance, time and only what matters now
+>
+> SEE EVERY TRIP CLEARLY
+> • Speed, elevation and braking charts linked to the map; average, cruising and top speed
+> • Insights by week, month or year; segments to compare every drive on a road
+> • Export a trip as a PDF report
 >
 > STOPS YOU REMEMBER
 > • After parking, name the place: food, coffee, fuel or anything you like

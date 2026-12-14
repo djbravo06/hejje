@@ -1,6 +1,7 @@
 package com.canis.hejje.ui.settings
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -99,15 +101,32 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
         }
     }
 
+    // Six groups on the first page, each opening its own page: fewer choices at a time (Hick's law).
+    var group by rememberSaveable { mutableStateOf(-1) }
+    BackHandler(group >= 0) { group = -1 }
+    val groups = listOf(
+        R.string.settings_recording to R.string.settings_recording_summary,
+        R.string.obd_section to R.string.settings_obd_summary,
+        R.string.settings_display to R.string.settings_display_summary,
+        R.string.settings_privacy to R.string.settings_privacy_summary,
+        R.string.settings_notifications to R.string.settings_notifications_summary,
+        R.string.settings_backup to R.string.settings_backup_summary,
+    )
+
     Column(Modifier.fillMaxSize()) {
-        HejjeTopBar(stringResource(R.string.tab_settings))
+        if (group < 0) HejjeTopBar(stringResource(R.string.tab_settings))
+        else HejjeTopBar(stringResource(groups[group].first), onBack = { group = -1 })
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item {
-                Header(R.string.settings_recording, first = true)
+            if (group < 0) item {
+                groups.forEachIndexed { i, (title, summary) ->
+                    SettingRow(stringResource(title), stringResource(summary), chevron = true) { group = i }
+                }
+                SettingRow(stringResource(R.string.settings_about), stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), chevron = true) { onOpen(Routes.ABOUT) }
+            }
+            if (group == 0) item {
                 SettingRow(stringResource(R.string.settings_car), s.carName ?: stringResource(R.string.settings_car_none), chevron = true) { onOpen(Routes.CAR) }
                 SwitchRow(stringResource(R.string.settings_auto_record), stringResource(R.string.settings_auto_record_summary), s.autoRecord) { v -> set { it.copy(autoRecord = v) } }
                 SwitchRow(stringResource(R.string.settings_location_prompts), stringResource(R.string.settings_location_prompts_summary), s.locationPrompts) { v -> set { it.copy(locationPrompts = v) } }
-                SettingRow(stringResource(R.string.settings_health), stringResource(R.string.settings_health_summary), chevron = true) { onOpen(Routes.HEALTH) }
                 SettingRow(stringResource(R.string.settings_merge_gap), mergeGapLabel(s.mergeGapMin)) { picker = Picker.MERGE_GAP }
                 SettingRow(
                     stringResource(R.string.settings_min_trip),
@@ -115,13 +134,10 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                 ) { picker = Picker.MIN_TRIP }
                 SettingRow(stringResource(R.string.settings_gps), stringResource(if (s.gpsMode == 0) R.string.settings_gps_best else R.string.settings_gps_saver)) { picker = Picker.GPS }
                 SettingRow(stringResource(R.string.settings_sensitivity), stringResource(sensitivityLabels[s.brakeSensitivity.coerceIn(0, 2)])) { picker = Picker.SENSITIVITY }
+                SettingRow(stringResource(R.string.settings_health), stringResource(R.string.settings_health_summary), chevron = true) { onOpen(Routes.HEALTH) }
             }
-            item {
-                Header(R.string.obd_section)
-                ObdSettings(s, onOpen)
-            }
-            item {
-                Header(R.string.settings_display)
+            if (group == 1) item { ObdSettings(s, onOpen) }
+            if (group == 2) item {
                 SettingRow(stringResource(R.string.settings_units), stringResource(if (s.miles) R.string.settings_units_mi else R.string.settings_units_km)) { picker = Picker.UNITS }
                 SettingRow(stringResource(R.string.settings_theme), stringResource(themeLabels[s.theme.coerceIn(0, 2)])) { picker = Picker.THEME }
                 SwitchRow(stringResource(R.string.settings_route_speed), stringResource(R.string.settings_route_speed_summary), s.routeBySpeed) { v -> set { it.copy(routeBySpeed = v) } }
@@ -141,9 +157,11 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                         picker = Picker.FUEL_RED
                     }
                 }
+                Header(R.string.settings_maps)
+                SettingRow(stringResource(R.string.settings_cache), stringResource(R.string.settings_cache_value, s.tileCacheMb)) { picker = Picker.CACHE }
+                SettingRow(stringResource(R.string.settings_cache_clear)) { MapEngine.clearCache(context); undo.show(msgCacheCleared) }
             }
-            item {
-                Header(R.string.settings_privacy)
+            if (group == 3) item {
                 SettingRow(
                     stringResource(R.string.settings_zones),
                     if (zones.isEmpty()) stringResource(R.string.settings_zones_none) else pluralStringResource(R.plurals.zone_count, zones.size, zones.size),
@@ -155,18 +173,11 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                     if (v) com.canis.hejje.work.PlaceWorker.enqueue(context)
                 }
             }
-            item {
-                Header(R.string.settings_maps)
-                SettingRow(stringResource(R.string.settings_cache), stringResource(R.string.settings_cache_value, s.tileCacheMb)) { picker = Picker.CACHE }
-                SettingRow(stringResource(R.string.settings_cache_clear)) { MapEngine.clearCache(context); undo.show(msgCacheCleared) }
-            }
-            item {
-                Header(R.string.settings_notifications)
+            if (group == 4) item {
                 SettingRow(stringResource(R.string.settings_summary), stringResource(summaryLabels[s.summaryTiming.coerceIn(0, 3)])) { picker = Picker.SUMMARY }
                 SettingRow(stringResource(R.string.settings_food), stringResource(reminderLabels[s.stopReminders.coerceIn(0, 2)])) { picker = Picker.REMINDERS }
             }
-            item {
-                Header(R.string.settings_backup)
+            if (group == 5) item {
                 SettingRow(stringResource(R.string.settings_export), stringResource(R.string.settings_export_summary)) { export.launch(BackupManager.backupName()) }
                 SettingRow(stringResource(R.string.settings_import), stringResource(R.string.settings_import_summary)) { import.launch(arrayOf("*/*")) }
                 val folderName = s.backupUri?.let { runCatching { DocumentFile.fromTreeUri(context, it.toUri())?.name }.getOrNull() }
@@ -194,11 +205,8 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                     SettingRow(stringResource(R.string.settings_backup_keep), pluralStringResource(R.plurals.backup_count, s.backupKeep, s.backupKeep)) { picker = Picker.KEEP }
                     SettingRow(stringResource(R.string.settings_auto_backup_stop)) { set { it.copy(backupUri = null) } }
                 }
-            }
-            item {
                 Header(R.string.settings_data)
                 SettingRow(stringResource(R.string.settings_delete_all), stringResource(R.string.settings_delete_all_summary)) { confirmDelete = true }
-                SettingRow(stringResource(R.string.settings_about), stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), chevron = true) { onOpen(Routes.ABOUT) }
             }
         }
     }
@@ -289,8 +297,8 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun Header(text: Int, first: Boolean = false) {
-    SectionTitle(stringResource(text), Modifier.padding(horizontal = ScreenPadding).padding(top = if (first) 0.dp else 4.dp))
+private fun Header(text: Int) {
+    SectionTitle(stringResource(text), Modifier.padding(horizontal = ScreenPadding).padding(top = 4.dp))
 }
 
 @Composable

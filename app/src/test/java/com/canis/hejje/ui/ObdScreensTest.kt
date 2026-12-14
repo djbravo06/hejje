@@ -138,7 +138,8 @@ class ObdScreensTest {
     @Test fun settings_showsTheAdapter() {
         await("This week")
         rule.onNodeWithText("Settings").performClick()
-        await("Car Bluetooth device")
+        await("Car data (OBD)")
+        rule.onNodeWithText("Car data (OBD)").performClick()
         scrollTo("Speed from OBD")
         shot("obd-settings")
         rule.onNodeWithText("Check again").performClick()
@@ -176,7 +177,8 @@ class ObdScreensTest {
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         await("This week")
         rule.onNodeWithText("Settings").performClick()
-        await("Car Bluetooth device")
+        await("Car data (OBD)")
+        rule.onNodeWithText("Car data (OBD)").performClick()
         scrollTo("Highest RPM")
         await("5,500 rpm · readings over 6,050 are adapter errors and are left out")
         shot("obd-settings-max-rpm")

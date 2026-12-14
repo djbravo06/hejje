@@ -121,6 +121,7 @@
     <string name="trips_search_hint">Search places, notes and tags</string>
     <string name="trips_need_location">Location permission is needed to record a drive.</string>
     <string name="parked_title">Parked car</string>
+    <string name="parked_near_place">Near %1$s</string>
     <string name="cluster_trip">TRIP</string>
     <string name="cluster_odometer_description">This week, %1$s</string>
     <string name="cluster_trip_description">This trip, %1$s</string>
@@ -372,6 +373,12 @@
     <!-- Settings -->
     <string name="settings_recording">Recording</string>
     <string name="settings_car">Car Bluetooth device</string>
+    <string name="settings_recording_summary">Car device, auto-record, GPS, recording health</string>
+    <string name="settings_obd_summary">Adapter, speed source, fuel and engine</string>
+    <string name="settings_display_summary">Units, theme, route colours, map storage</string>
+    <string name="settings_privacy_summary">Places, hidden areas, place names</string>
+    <string name="settings_notifications_summary">Trip summary, stop reminders</string>
+    <string name="settings_backup_summary">Export, automatic and GitHub backup, delete all</string>
     <string name="settings_car_none">Not chosen yet</string>
     <string name="settings_auto_record">Record automatically</string>
     <string name="settings_location_prompts">Location reminders</string>
@@ -591,8 +598,6 @@
     <string name="onboarding_battery_title">Let it run in the background</string>
     <string name="onboarding_battery_body">Android puts unused apps to sleep, which would stop drives from being recorded. Tap the button and choose “Allow”.</string>
     <string name="onboarding_battery_action">Allow background use</string>
-    <string name="onboarding_done_title">You are all set</string>
-    <string name="onboarding_done_body">Take a drive and your trip appears on its own. You can review everything under Settings › Recording health.</string>
     <string name="onboarding_finish">Open the app</string>
     <string name="onboarding_skip">Skip for now</string>
 

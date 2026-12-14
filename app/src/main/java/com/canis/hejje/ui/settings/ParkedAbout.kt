@@ -68,6 +68,7 @@ fun ParkedScreen(onBack: () -> Unit) {
     val lon = s.parkedLon
     val noMaps = stringResource(R.string.parked_no_maps)
     val label = stringResource(R.string.parked_title)
+    val near = stringResource(R.string.parked_near_place)
 
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         HejjeTopBar(label, onBack)
@@ -76,7 +77,11 @@ fun ParkedScreen(onBack: () -> Unit) {
             return@Column
         }
         var place by remember { mutableStateOf<String?>(null) }
-        LaunchedEffect(lat, lon) { place = runCatching { container.places.name(lat, lon) }.getOrNull() }
+        // A saved place, else the place name of the drive that ended here; the coordinates only as small print.
+        LaunchedEffect(lat, lon) {
+            place = runCatching { container.places.name(lat, lon) }.getOrNull()
+                ?: runCatching { com.canis.hejje.ui.trips.parkedPlace(container.db.trips().latest(), s)?.let { near.format(it) } }.getOrNull()
+        }
         Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = ScreenPadding).clip(CardShape)) {
             TripMap(
                 routes = emptyList(), modifier = Modifier.fillMaxSize(), markers = listOf(MapMarker(lat, lon, 3)), center = lat to lon,
@@ -84,11 +89,12 @@ fun ParkedScreen(onBack: () -> Unit) {
             )
         }
         Column(Modifier.padding(horizontal = ScreenPadding).padding(top = 18.dp, bottom = 16.dp)) {
-            Text(place ?: f.coordinates(lat, lon), style = MaterialTheme.typography.titleMedium)
+            Text(place ?: label, style = MaterialTheme.typography.titleMedium)
             Text(
                 stringResource(R.string.parked_since, f.relative(s.parkedAt, System.currentTimeMillis())),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text(f.coordinates(lat, lon), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = {
