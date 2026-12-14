@@ -44,8 +44,11 @@ The app uses the internet for these things only:
 1. **Map tiles** from [OpenFreeMap](https://openfreemap.org), to draw maps. Like any web request,
    this tells the tile server your IP address and which map area is being shown.
 2. **Place names** from the [Nominatim](https://nominatim.org) service of OpenStreetMap, to name
-   where a trip started and ended. The app sends the coordinates of those points. This can be
-   switched off in Settings ("Look up place names").
+   where a trip started and ended, and the areas it passed on the way. The app sends the
+   coordinates of those points (on the way: one point every few kilometres). When you press
+   Search on the keyboard in trip search, it also sends the text you typed and the rough area
+   your drives cover, to find that place on the map; your trips are not sent. All of this can
+   be switched off in Settings ("Look up place names").
 3. **Replay videos**, only when you tap "Make replay video" on a trip. The video is made on your
    phone. To draw it, the app downloads map tiles of the route's area from OpenFreeMap and terrain
    heights from the [Mapzen terrain tiles on AWS Open Data](https://registry.opendata.aws/terrain-tiles/), and asks

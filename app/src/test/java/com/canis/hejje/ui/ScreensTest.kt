@@ -20,6 +20,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -408,6 +410,24 @@ class ScreensTest {
         assertTrue("suggested name: $name", name.contains("Home"))
         rule.onNodeWithText("Save").performClick()
         rule.waitUntil(10_000) { runBlocking { app.container.db.roadSegments().all().any { it.name == name } } }
+    }
+
+    @Test fun tripSearch_ranksMatches_withTypos_andSaysWhy() {
+        await("This week")
+        rule.onNodeWithContentDescription("Search trips").performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("nandi hils")
+        rule.waitUntil(10_000) { rule.mainClock.advanceTimeBy(200); rule.onAllNodesWithText("2 trips").fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithText("Nandi Hills", substring = true).onFirst().assertExists()
+        shot("search-typo")
+        rule.onNode(hasSetTextAction()).performTextClearance()
+        rule.onNode(hasSetTextAction()).performTextInput("cake")
+        await("Note: Picked up the cake")
+        shot("search-note")
+        // Keyboard Search also looks on the map; there is no internet in tests, which it says plainly.
+        rule.onNode(hasSetTextAction()).performImeAction()
+        rule.waitUntil(20_000) { rule.mainClock.advanceTimeBy(300); rule.onAllNodesWithText("On the map").fetchSemanticsNodes().isNotEmpty() &&
+            rule.onAllNodesWithText("Looking for", substring = true).fetchSemanticsNodes().isEmpty() }
+        shot("search-map")
     }
 
     @Test fun tripMenu_aPartAcrossAStopWithTheEngineOff_isFound() {

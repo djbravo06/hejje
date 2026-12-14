@@ -23,6 +23,7 @@ private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CO
 class PlaceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         runCatching { applicationContext.container.places.fillMissing() }
+        runCatching { applicationContext.container.places.fillVia() }
         return Result.success()
     }
 

@@ -213,6 +213,7 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
         container.scope.launch {
             val undo = runCatching { block() }.getOrNull()
             if (undo != null) {
+                container.places.forgetVia(tripId) // the route changed: names on the way are looked up again
                 com.canis.hejje.work.PlaceWorker.enqueue(container.app)
                 com.canis.hejje.widget.HejjeWidget.refresh(container.app)
             }

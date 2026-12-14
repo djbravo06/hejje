@@ -43,7 +43,7 @@ class AppContainer(val app: Application) {
         .cache(Cache(File(app.cacheDir, "http"), 5L * 1024 * 1024))
         .build()
 
-    val places = PlaceRepository(db.places(), http, trips, settings)
+    val places = PlaceRepository(db.places(), http, trips, settings, java.io.File(app.filesDir, "via-names.json"))
     val backup = BackupManager(app, db, trips, settings)
     val github by lazy { com.canis.hejje.data.GithubBackup(app, http, backup) }
     val replays by lazy { com.canis.hejje.replay.ReplayJobs(app, this) }

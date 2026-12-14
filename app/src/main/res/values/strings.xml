@@ -116,7 +116,23 @@
     <!-- Trips -->
     <string name="trips_empty">No trips yet. Connect to your car’s Bluetooth and drive, and your first trip will appear here.</string>
     <string name="trips_no_match">No trips match this filter.</string>
-    <string name="trips_search_hint">Search places, notes and tags</string>
+    <string name="trips_search_hint">Places, notes, tags, dates</string>
+    <string name="search_map_hint">Press Search to also find it on the map</string>
+    <string name="search_none">No trips match</string>
+    <string name="search_ended_near">Ended near %1$s</string>
+    <string name="search_started_near">Started near %1$s</string>
+    <string name="search_passed">Passed %1$s from %2$s</string>
+    <string name="search_on_map">On the map</string>
+    <string name="search_map_looking">Looking for “%1$s”…</string>
+    <string name="search_map_nothing">Nothing called “%1$s” near your drives.</string>
+    <string name="search_map_off">Turn on Look up place names in Settings to search the map.</string>
+    <string name="search_map_offline">Couldn’t reach the map. Check the internet connection.</string>
+    <string name="search_near_none">No trips within %1$s</string>
+    <plurals name="search_near_count">
+        <item quantity="one">%1$d trip within %2$s</item>
+        <item quantity="other">%1$d trips within %2$s</item>
+    </plurals>
+    <string name="search_other_places">Other places with this name</string>
     <string name="trips_need_location">Location permission is needed to record a drive.</string>
     <string name="parked_title">Parked car</string>
     <string name="parked_near_place">Near %1$s</string>
