@@ -187,8 +187,16 @@ class StretchViewModel(
         viewModelScope.launch {
             val (passes, reversed) = withContext(Dispatchers.Default) {
                 val forward = Stretches.find(a.first, a.second, b.first, b.second, tracks)
+                if (forward.isNotEmpty() || !onlyTrip) return@withContext forward to false
                 // Within one trip the order of the taps does not matter: use the order it was driven.
-                if (forward.isEmpty() && onlyTrip) Stretches.find(b.first, b.second, a.first, a.second, tracks) to true else forward to false
+                val backward = Stretches.find(b.first, b.second, a.first, a.second, tracks)
+                if (backward.isNotEmpty()) return@withContext backward to true
+                // A trip recorded in pieces (the car switched off at a stop on the way): cut the part by time.
+                val track = tracks.singleOrNull() ?: return@withContext forward to false
+                val ta = Stretches.timeNear(track, a.first, a.second)
+                val tb = Stretches.timeNear(track, b.first, b.second)
+                if (ta == null || tb == null || kotlin.math.abs(tb - ta) < MIN_PART_MS) return@withContext forward to false
+                listOfNotNull(Stretches.slice(track, minOf(ta, tb), maxOf(ta, tb))) to (ta > tb)
             }
             val summary = Stretches.summarize(passes)
             // Ignore a result for points that changed meanwhile.

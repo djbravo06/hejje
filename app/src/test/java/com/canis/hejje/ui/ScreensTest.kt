@@ -410,6 +410,33 @@ class ScreensTest {
         rule.waitUntil(10_000) { runBlocking { app.container.db.roadSegments().all().any { it.name == name } } }
     }
 
+    @Test fun tripMenu_aPartAcrossAStopWithTheEngineOff_isFound() {
+        await("This week")
+        rule.onAllNodesWithText("Home → Indiranagar").onFirst().performClick()
+        await("Distance")
+        rule.onNodeWithContentDescription("More options").performClick()
+        await("Select a segment")
+        rule.onNodeWithText("Select a segment").performClick()
+        await("Tap where the segment starts")
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Map of the roads", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.mainClock.advanceTimeBy(1_000)
+        // This trip was recorded in two pieces, 25 minutes apart: start in the first, end in the second.
+        val trip = runBlocking { app.container.trips.all().first { it.uuid == "t2" } }
+        val segments = runBlocking { app.container.trips.segments(trip.id) }
+        assertEquals(2, segments.size)
+        val at = mapPoint(segments.map { it.data.route })
+        val map = rule.onNodeWithContentDescription("Map of the roads", substring = true)
+        val r1 = segments[0].data.route
+        val r2 = segments[1].data.route
+        val p = r1.t.indexOfFirst { it >= 700 }
+        val q = r2.t.indexOfFirst { it >= 250 }
+        map.performTouchInput { click(at(r1.lat[p], r1.lon[p])) }
+        await("Now tap where it ends")
+        map.performTouchInput { click(at(r2.lat[q], r2.lon[q])) }
+        await("Show stats")
+        shot("part-across-stop")
+    }
+
     @Test fun tripMenu_statsForAPartPickedOnTheMap() {
         await("This week")
         rule.onAllNodesWithText("Home → Indiranagar").onFirst().performClick()

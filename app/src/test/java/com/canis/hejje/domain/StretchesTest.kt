@@ -106,4 +106,21 @@ class StretchesTest {
         // ~100 s + ~100 s of driving at 12 m/s; the 1 km jump between the segments isn't counted.
         assertTrue("distance ${p.distanceM}", p.distanceM in 1_900.0..2_600.0)
     }
+
+    @Test fun aTripInTwoRecordings_isFoundByTime_acrossTheStop() {
+        // North for 150 s, switched off for 20 min, then north again from the same spot.
+        val first = DriveSim().apply { heading = 0.0 }.drive(150, 15f)
+        val second = DriveSim(t = first.t + 20 * 60_000L, lat = first.lat, lon = first.lon).apply { heading = 0.0 }.drive(150, 15f)
+        val track = TripTrack(1, listOf(first.segment(), second.segment()))
+        val a = north(1_000.0)
+        val b = north(3_500.0)
+        // Not one recording from A to B, so no pass in the usual sense.
+        assertTrue(Stretches.find(a, lon0, b, lon0, listOf(track)).isEmpty())
+        val ta = Stretches.timeNear(track, a, lon0)!!
+        val tb = Stretches.timeNear(track, b, lon0)!!
+        assertTrue(ta < track.segments[0].end && tb > track.segments[1].start)
+        val part = Stretches.slice(track, ta, tb)!!
+        assertEquals(2_500.0, part.distanceM, 150.0)
+        assertTrue("parked ${part.stoppedMs}", part.stoppedMs >= 19 * 60_000L)
+    }
 }

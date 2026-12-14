@@ -2,6 +2,8 @@ package com.canis.hejje.domain
 
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -89,6 +91,42 @@ object Stretches {
         val shortest = all.minOf { it.distanceM }
         val limit = max(shortest * 1.5, shortest + 1_000)
         return all.filter { it.distanceM <= limit }.sortedByDescending { it.start }
+    }
+
+    /**
+     * When [track] came closest to ([lat], [lon]) (epoch ms, along its route line), or null when it
+     * never came within [maxM]. Looks across all its recordings.
+     */
+    fun timeNear(track: TripTrack, lat: Double, lon: Double, maxM: Double = MATCH_M): Long? {
+        var best = maxM
+        var at: Long? = null
+        for (s in track.segments) {
+            val r = s.data.route
+            for (e in 0 until r.size - 1) {
+                val (u, d) = project(r, e, lat, lon)
+                if (d <= best) {
+                    best = d
+                    at = s.start + ((r.t[e] + u * (r.t[e + 1] - r.t[e])) * 1000).toLong()
+                }
+            }
+            if (r.size == 1 && Geo.distance(lat, lon, r.lat[0], r.lon[0]) <= best) {
+                best = Geo.distance(lat, lon, r.lat[0], r.lon[0])
+                at = s.start + r.t[0] * 1000L
+            }
+        }
+        return at
+    }
+
+    /** Where along edge [e] of [r] the point is closest (0..1) and how far it is from there (m). */
+    private fun project(r: Route, e: Int, lat: Double, lon: Double): Pair<Double, Double> {
+        val k = cos(Math.toRadians(lat)) * 111_320.0
+        val ax = (r.lon[e] - lon) * k
+        val ay = (r.lat[e] - lat) * 111_320.0
+        val dx = (r.lon[e + 1] - r.lon[e]) * k
+        val dy = (r.lat[e + 1] - r.lat[e]) * 111_320.0
+        val len = dx * dx + dy * dy
+        val u = if (len == 0.0) 0.0 else (-(ax * dx + ay * dy) / len).coerceIn(0.0, 1.0)
+        return u to hypot(ax + u * dx, ay + u * dy)
     }
 
     /** When [track] starts and ends (epoch ms), or null when it has no segments. */
