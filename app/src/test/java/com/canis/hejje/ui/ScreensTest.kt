@@ -415,19 +415,32 @@ class ScreensTest {
     @Test fun tripSearch_ranksMatches_withTypos_andSaysWhy() {
         await("This week")
         rule.onNodeWithContentDescription("Search trips").performClick()
+        // Before typing: the places driven to most.
+        awaitAny("Places")
+        shot("search-start")
         rule.onNode(hasSetTextAction()).performTextInput("nandi hils")
-        rule.waitUntil(10_000) { rule.mainClock.advanceTimeBy(200); rule.onAllNodesWithText("2 trips").fetchSemanticsNodes().isNotEmpty() }
+        awaitAny("2 trips")
         rule.onAllNodesWithText("Nandi Hills", substring = true).onFirst().assertExists()
         shot("search-typo")
         rule.onNode(hasSetTextAction()).performTextClearance()
         rule.onNode(hasSetTextAction()).performTextInput("cake")
-        await("Note: Picked up the cake")
+        awaitAny("Note: Picked up the cake")
         shot("search-note")
         // Keyboard Search also looks on the map; there is no internet in tests, which it says plainly.
         rule.onNode(hasSetTextAction()).performImeAction()
         rule.waitUntil(20_000) { rule.mainClock.advanceTimeBy(300); rule.onAllNodesWithText("On the map").fetchSemanticsNodes().isNotEmpty() &&
             rule.onAllNodesWithText("Looking for", substring = true).fetchSemanticsNodes().isEmpty() }
         shot("search-map")
+        // Filters work without typing: a distance range.
+        rule.onNode(hasSetTextAction()).performTextClearance()
+        rule.onNodeWithText("Any distance").performClick()
+        rule.onAllNodesWithText("Under 5 km").onFirst().performClick()
+        awaitAny("Under 5 km")
+        shot("search-filter")
+    }
+
+    private fun awaitAny(text: String) {
+        rule.waitUntil(10_000) { rule.mainClock.advanceTimeBy(200); rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun tripMenu_aPartAcrossAStopWithTheEngineOff_isFound() {

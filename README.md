@@ -31,7 +31,7 @@
 - Speed, elevation and hard acceleration/braking charts, linked to the map: tap or drag any of them to see where you were.
 - Average, cruising (the speed you held longest) and top speed.
 - Tags (Commute, Errand, Road trip, Work, or your own) and notes.
-- Trip search: places (start, end and on the way), notes, tags, dates ("12 oct", "last week", "saturdays") and distances ("over 50 km"), typos allowed, best match first. Press Search on the keyboard to find the place on the map and list trips that went near it, with adjustable distance.
+- Trip search (full screen, with date, distance and tag filters, recent searches and frequent places): places (start, end and on the way), notes, tags, dates ("12 oct", "last week", "saturdays") and distances ("over 50 km"), typos allowed, best match first. Press Search on the keyboard to find the place on the map and list trips that went near it, with adjustable distance.
 - A picture of the trip to share, or a full A4 PDF report, with private places hidden.
 
 **Insights**

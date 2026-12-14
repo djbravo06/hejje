@@ -48,7 +48,7 @@ object TripSearch {
     }.toMap()
 
     /** Words that often only join others ("home to office"): they count when they match, but need not. */
-    private val JOINERS = setOf("to", "from", "the", "a", "an", "and", "in", "on", "at", "of", "via", "trip", "trips", "drive", "drives", "for", "with", "near")
+    val JOINERS = setOf("to", "from", "the", "a", "an", "and", "in", "on", "at", "of", "via", "trip", "trips", "drive", "drives", "for", "with", "near")
 
     fun normal(s: String): String = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
 
@@ -113,6 +113,7 @@ object TripSearch {
             var total = 0.0
             var why: String? = null
             var bestWhy = 0.0
+            var endsWhy: String? = null
             var all = true
             for (w in q.words) {
                 var best = 0.0
@@ -122,17 +123,21 @@ object TripSearch {
                     val s = match(w, text) * weight
                     if (s > best) { best = s; bestField = label(text) }
                 }
-                field(t.to, 1.0) { null }
-                field(t.from, 0.95) { null }
+                // A saved place and the area's name are joined with " · "; say which one matched.
+                fun part(text: String) = text.split(" · ").maxBy { match(w, it) }.substringBefore(", ")
+                field(t.to, 1.0) { "To " + part(it) }
+                field(t.from, 0.95) { "From " + part(it) }
                 t.tags.forEach { tag -> field(tag, 0.9) { "Tag: $it" } }
                 field(t.note, 0.8) { "Note: " + excerpt(it, w) }
                 t.via.forEach { v -> field(v, 0.7) { "Via $it" } }
                 if (best <= 0.0) { if (w in JOINERS) continue; all = false; break }
                 total += best
-                if (bestField != null && best > bestWhy) { bestWhy = best; why = bestField }
+                // Where it started or ended is the weakest reason to show; the others say more.
+                val ends = bestField?.let { it.startsWith("To ") || it.startsWith("From ") } == true
+                if (ends) { if (endsWhy == null) endsWhy = bestField } else if (bestField != null && best > bestWhy) { bestWhy = best; why = bestField }
             }
             if (!all) continue
-            out += SearchHit(t.id, total, why) to t.start
+            out += SearchHit(t.id, total, why ?: endsWhy) to t.start
         }
         return out.sortedWith(compareByDescending<Pair<SearchHit, Long>> { it.first.score }.thenByDescending { it.second }).map { it.first }
     }

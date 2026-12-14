@@ -195,6 +195,7 @@ object Routes {
     const val INSIGHTS = "insights"
     const val SETTINGS = "settings"
     const val PARKED = "parked"
+    const val SEARCH = "search"
     const val HEALTH = "health"
     const val ZONES = "zones"
     const val GITHUB = "github"
@@ -349,7 +350,7 @@ private fun MainScaffold(container: AppContainer, openTripId: Long?, openReplay:
                     predictivePopExitTransition = { edge -> back.active = !isTabSwitch(); if (isTabSwitch()) NavMotion.tabExit else back.exit(edge) },
                 ) {
                     composable(Routes.TRIPS) {
-                        ScreenBackground { TripsScreen(onTrip = { nav.navigate(Routes.trip(it)) }, onParked = { nav.navigate(Routes.PARKED) }) }
+                        ScreenBackground { TripsScreen(onTrip = { nav.navigate(Routes.trip(it)) }, onParked = { nav.navigate(Routes.PARKED) }, onSearch = { nav.navigate(Routes.SEARCH) }) }
                     }
                     composable(Routes.INSIGHTS) {
                         ScreenBackground { InsightsScreen(onTrip = { nav.navigate(Routes.trip(it)) }, onNewSegment = { nav.navigate(Routes.stretch()) }, onSegment = { nav.navigate(Routes.segment(it)) }, onFound = { pts, name -> nav.navigate(Routes.found(pts, name)) }) }
@@ -422,6 +423,7 @@ private fun MainScaffold(container: AppContainer, openTripId: Long?, openReplay:
                             )
                         }
                     }
+                    composable(Routes.SEARCH) { ScreenBackground { com.canis.hejje.ui.search.SearchScreen(onBack = { nav.popBackStack() }, onTrip = { nav.navigate(Routes.trip(it)) }) } }
                     composable(Routes.PARKED) { ScreenBackground { ParkedScreen(onBack = { nav.popBackStack() }) } }
                     composable(Routes.HEALTH) { ScreenBackground { HealthScreen(onBack = { nav.popBackStack() }, onCar = { nav.navigate(Routes.CAR) }, onTrip = { nav.navigate(Routes.trip(it)) }) } }
                     composable(Routes.ZONES) { ScreenBackground { ZonesScreen(onBack = { nav.popBackStack() }) } }

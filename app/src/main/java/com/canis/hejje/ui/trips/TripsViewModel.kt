@@ -47,22 +47,6 @@ data class TripsState(
     val parkedPlace: String? = null,
 )
 
-/** One search result: the trip, and why it matched when its title doesn't show it. */
-class SearchRow(val trip: TripWithTags, val why: String?, val near: com.canis.hejje.domain.TripNear.Near?)
-
-/** Searching the map for the typed text (keyboard Search): what was found and how near counts. */
-data class MapSearch(
-    val query: String,
-    val status: Status,
-    val hits: List<com.canis.hejje.domain.MapHit> = emptyList(),
-    val picked: Int = 0,
-    val radius: Double = 0.0,
-    val near: List<com.canis.hejje.domain.TripNear.Near> = emptyList(),
-) {
-    enum class Status { SEARCHING, FOUND, NOTHING, LOOKUP_OFF, OFFLINE }
-    val hit: com.canis.hejje.domain.MapHit? get() = hits.getOrNull(picked)
-}
-
 class TripsViewModel(private val container: AppContainer) : ViewModel() {
     private data class Filter(val tag: String? = null, val query: String = "")
 
@@ -88,13 +72,7 @@ class TripsViewModel(private val container: AppContainer) : ViewModel() {
         val zone = ZoneId.systemDefault()
         val monday = Insights.weekStart(day)
         val week = trips.filter { Insights.dayOf(it.trip.startTime, zone) >= monday }
-        val q = f.query.trim().lowercase()
-        val shown = trips.filter { t ->
-            (f.tag == null || t.tags.any { it.name == f.tag }) && (
-                q.isEmpty() || listOfNotNull(t.trip.startPlace, t.trip.endPlace, t.trip.note).any { it.lowercase().contains(q) } ||
-                    t.tags.any { it.name.lowercase().contains(q) }
-                )
-        }
+        val shown = trips.filter { t -> f.tag == null || t.tags.any { it.name == f.tag } }
         TripsState(
             loading = false,
             groups = shown.groupBy { Insights.dayOf(it.trip.startTime, zone) }.map { DayGroup(it.key, it.value) }.sortedByDescending { it.day },
@@ -111,96 +89,6 @@ class TripsViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TripsState())
 
     fun selectTag(tag: String?) = filter.update { it.copy(tag = if (it.tag == tag) null else tag) }
-
-    private var namesAsked = false
-
-    fun search(query: String) {
-        filter.update { it.copy(query = query) }
-        // Searching uses the names of places on the way; fill in any that are missing (when online).
-        if (!namesAsked && query.isNotBlank()) { namesAsked = true; com.canis.hejje.work.PlaceWorker.enqueue(container.app) }
-        // The map answer is for the text it was asked with.
-        if (map.value?.query?.trim()?.equals(query.trim(), true) == false) { mapJob?.cancel(); map.value = null }
-    }
-
-    private val map = MutableStateFlow<MapSearch?>(null)
-    val mapSearch: StateFlow<MapSearch?> = map
-    private var mapJob: kotlinx.coroutines.Job? = null
-
-    init {
-        // Places passed on the way load from the phone at once, and more are named in the background.
-        viewModelScope.launch(Dispatchers.IO) { container.places.loadViaNames() }
-    }
-
-    /** Ranked matches for the typed text, with trips near the place found on the map; null while not searching. */
-    val results: StateFlow<List<SearchRow>?> = combine(
-        container.trips.trips, filter, container.db.zones().observe(), container.places.via, map,
-    ) { trips, f, zones, via, m ->
-        if (f.query.isBlank()) return@combine null
-        val zone = ZoneId.systemDefault()
-        val places = zones.map { it.toPlace() }
-        val tagged = trips.filter { f.tag == null || it.tags.any { t -> t.name == f.tag } }
-        val q = com.canis.hejje.domain.TripSearch.parse(f.query, LocalDate.now(zone), container.settings.current.miles)
-        val items = tagged.map { t ->
-            val e = t.trip
-            com.canis.hejje.domain.SearchTrip(
-                e.id, e.startTime, e.distanceM,
-                listOfNotNull(com.canis.hejje.domain.Places.placeAt(e.startLat, e.startLon, places)?.name, e.startPlace).joinToString(" · ").ifEmpty { null },
-                listOfNotNull(com.canis.hejje.domain.Places.placeAt(e.endLat, e.endLon, places)?.name, e.endPlace).joinToString(" · ").ifEmpty { null },
-                e.note, t.tags.map { it.name }, via[e.id].orEmpty(),
-            )
-        }
-        val text = com.canis.hejje.domain.TripSearch.search(q, items, zone).associateBy { it.id }
-        val near = m?.near?.associateBy { it.id }.orEmpty()
-        val radius = m?.radius ?: 1.0
-        val byId = tagged.associateBy { it.trip.id }
-        (text.keys + near.keys.filter { it in byId }).distinct().mapNotNull { id ->
-            val t = byId[id] ?: return@mapNotNull null
-            val score = (text[id]?.score ?: 0.0) + (near[id]?.let { 1.0 + 2.0 * (1 - it.metres / radius) } ?: 0.0)
-            Triple(SearchRow(t, text[id]?.why, near[id]), score, t.trip.startTime)
-        }.sortedWith(compareByDescending<Triple<SearchRow, Double, Long>> { it.second }.thenByDescending { it.third }).map { it.first }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    private var tracks: List<com.canis.hejje.domain.TripTrack>? = null
-
-    /** Looks the typed text up on the map (only the text and the area of the drives are sent). */
-    fun searchMap() {
-        val text = filter.value.query.trim()
-        if (text.length < 2) return
-        mapJob?.cancel()
-        map.value = MapSearch(text, MapSearch.Status.SEARCHING)
-        tracks = null
-        mapJob = viewModelScope.launch(Dispatchers.Default) {
-            val trips = container.trips.trips.first()
-            val lats = trips.flatMap { listOf(it.trip.startLat, it.trip.endLat) }.filter { it != 0.0 }
-            val lons = trips.flatMap { listOf(it.trip.startLon, it.trip.endLon) }.filter { it != 0.0 }
-            val box = if (lats.isEmpty()) null else doubleArrayOf(lons.min() - 0.3, lats.max() + 0.3, lons.max() + 0.3, lats.min() - 0.3)
-            val hits = container.places.search(text, box)
-            map.value = when {
-                hits == null && !container.settings.current.placeLookup -> MapSearch(text, MapSearch.Status.LOOKUP_OFF)
-                hits == null -> MapSearch(text, MapSearch.Status.OFFLINE)
-                hits.isEmpty() -> MapSearch(text, MapSearch.Status.NOTHING)
-                else -> measure(MapSearch(text, MapSearch.Status.FOUND, hits.take(4), 0, hits.first().radius))
-            }
-        }
-    }
-
-    fun pickPlace(index: Int) = remeasure { m -> m.hits.getOrNull(index)?.let { m.copy(picked = index, radius = it.radius) } }
-
-    fun pickRadius(radius: Double) = remeasure { it.copy(radius = radius) }
-
-    private fun remeasure(change: (MapSearch) -> MapSearch?) {
-        val m = map.value?.takeIf { it.status == MapSearch.Status.FOUND } ?: return
-        val next = change(m) ?: return
-        mapJob?.cancel()
-        map.value = next
-        mapJob = viewModelScope.launch(Dispatchers.Default) { map.value = measure(next) }
-    }
-
-    private suspend fun measure(m: MapSearch): MapSearch {
-        val hit = m.hit ?: return m
-        val all = tracks ?: container.trips.tracks().also { tracks = it }
-        return m.copy(near = com.canis.hejje.domain.TripNear.find(hit.target, all, m.radius))
-    }
 
     fun startRecording() = container.controller.manualStart()
 

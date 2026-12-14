@@ -106,12 +106,10 @@ import java.time.LocalDate
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit) {
+fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit, onSearch: () -> Unit) {
     val container = LocalContainer.current
     val vm = hejjeViewModel { TripsViewModel(it) }
     val state by vm.state.collectAsStateWithLifecycle()
-    val results by vm.results.collectAsStateWithLifecycle()
-    val mapSearch by vm.mapSearch.collectAsStateWithLifecycle()
     // Collected separately: it changes with every GPS fix and must not redraw the whole list.
     val live by vm.live.collectAsStateWithLifecycle()
     val next by vm.next.collectAsStateWithLifecycle()
@@ -120,7 +118,6 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit) {
     val haptics = rememberHaptics()
     val undo = LocalUndo.current
     val context = LocalContext.current
-    var searching by rememberSaveable { mutableStateOf(false) }
     val needPermission = stringResource(R.string.trips_need_location)
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) vm.startRecording() else undo.show(needPermission)
@@ -143,32 +140,14 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit) {
         ) {
             run {
                 if (live != null) PulsingDot(Modifier.padding(end = 4.dp))
-                IconButton(onClick = { searching = !searching; if (!searching) vm.search("") }) {
-                    Icon(if (searching) HejjeIcons.Close else HejjeIcons.Search, stringResource(if (searching) R.string.action_close_search else R.string.action_search))
+                IconButton(onClick = onSearch) {
+                    Icon(HejjeIcons.Search, stringResource(R.string.action_search))
                 }
             }
         }
-        AnimatedVisibility(searching) {
-            val focus = androidx.compose.ui.platform.LocalFocusManager.current
-            OutlinedTextField(
-                value = state.query, onValueChange = vm::search, singleLine = true,
-                placeholder = { Text(stringResource(R.string.trips_search_hint)) },
-                leadingIcon = { Icon(HejjeIcons.Search, null) },
-                supportingText = if (state.query.isNotBlank() && mapSearch == null) {
-                    { Text(stringResource(R.string.search_map_hint)) }
-                } else null,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus(); vm.searchMap() }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding).padding(bottom = 8.dp),
-            )
-        }
         val today = LocalDate.now()
-        // Search results get their own list: switching one list between day groups (with sticky
-        // headers) and search results in place can make it measure an item that is gone.
-        androidx.compose.runtime.key(results != null) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            // While searching, the results come first (the week card returns when search closes).
-            if (results == null) item(key = "summary") {
+            item(key = "summary") {
                 InstrumentCluster(
                     week = state.week, settings = state.settings, live = live, f = f, parkedPlace = state.parkedPlace,
                     onParked = onParked, onStart = start, onStop = { haptics.confirm(); vm.stopRecording() }, next = next,
@@ -195,16 +174,12 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit) {
                     }
                 }
             }
-            val found = results
-            if (found != null) {
-                searchResults(found, mapSearch, f, today, state.settings.fuelUnit, vm, onTrip)
-            }
-            if (found == null && !state.loading && state.groups.isEmpty()) {
+            if (!state.loading && state.groups.isEmpty()) {
                 item(key = "empty") {
                     EmptyState(stringResource(if (state.totalTrips == 0) R.string.trips_empty else R.string.trips_no_match))
                 }
             }
-            if (found == null) state.groups.forEachIndexed { index, group ->
+            state.groups.forEachIndexed { index, group ->
                 stickyHeader(key = "day-${group.day}") {
                     Row(
                         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
@@ -222,7 +197,6 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit) {
                     TripCard(item, f, Modifier.padding(horizontal = ScreenPadding, vertical = 6.dp).animateItem(), fuelUnit = state.settings.fuelUnit) { onTrip(item.trip.id) }
                 }
             }
-        }
         }
     }
 }
