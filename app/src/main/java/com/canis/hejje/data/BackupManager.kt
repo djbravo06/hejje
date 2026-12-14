@@ -60,6 +60,37 @@ class BackupManager(
         GZIPOutputStream(out).use { HejjeJson.encodeToStream(BackupFile.serializer(), file, it) }
     }
 
+    /**
+     * The backup as separate files, for a backup that only sends what changed (GitHub): one per trip
+     * ("trips/<uuid>.json.gz") and one with the settings, tags and places ("meta.json.gz"). The same
+     * data always gives the same bytes, so unchanged files can be recognised and skipped.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    suspend fun files(): Map<String, ByteArray> = withContext(Dispatchers.IO) {
+        fun gz(write: (OutputStream) -> Unit): ByteArray = java.io.ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use(write) }.toByteArray()
+        val meta = BackupFile(
+            settings = settings.export(settings.current),
+            tags = trips.allTags().map { it.name },
+            zones = db.zones().all().map { BackupZone(it.name, it.lat, it.lon, it.radiusM, it.icon, it.hide, it.tag, it.rating, it.purpose) },
+        )
+        val out = LinkedHashMap<String, ByteArray>()
+        out[META_FILE] = gz { HejjeJson.encodeToStream(BackupFile.serializer(), meta, it) }
+        for (t in trips.all()) {
+            val trip = BackupTrip(t.uuid, t.note, t.startPlace, t.endPlace, trips.tagNames(t.id), trips.segments(t.id).map { BackupSegment(it.start, it.end, it.data) })
+            out[TRIPS_DIR + t.uuid + ".json.gz"] = gz { HejjeJson.encodeToStream(BackupTrip.serializer(), trip, it) }
+        }
+        out
+    }
+
+    /** Restores from files made by [files]: adds the trips not already here, the places and tags. */
+    @OptIn(ExperimentalSerializationApi::class)
+    suspend fun restoreFiles(files: Map<String, ByteArray>): ImportResult = withContext(Dispatchers.IO) {
+        val meta = files[META_FILE]?.let { HejjeJson.decodeFromStream(BackupFile.serializer(), GZIPInputStream(it.inputStream())) } ?: BackupFile()
+        val list = files.filterKeys { it.startsWith(TRIPS_DIR) }.values.map { HejjeJson.decodeFromStream(BackupTrip.serializer(), GZIPInputStream(it.inputStream())) }
+        val known = trips.all().map { Known(it.uuid, it.startTime, it.endTime) }.toMutableList()
+        importBackup(meta.copy(trips = list), known)
+    }
+
     suspend fun export(uri: Uri) = withContext(Dispatchers.IO) {
         context.contentResolver.openOutputStream(uri, "wt")?.use { writeBackup(it) } ?: error("Cannot open file")
     }
@@ -173,5 +204,9 @@ class BackupManager(
         private const val GPX_TRIP_GAP_MS = 90 * 60_000L
 
         fun backupName(): String = "$PREFIX${LocalDate.now()}$EXTENSION"
+
+        /** Paths of the separate-files backup ([files]). */
+        const val META_FILE = "meta.json.gz"
+        const val TRIPS_DIR = "trips/"
     }
 }

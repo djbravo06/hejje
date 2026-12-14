@@ -9,7 +9,10 @@ import kotlin.math.sqrt
 object StatsCalculator {
     /** Upper limits (km/h) of the speed bands; the last band is everything above. */
     val BANDS_KMH = intArrayOf(30, 60, 90, 120)
-    private const val MIN_STOP_MS = 30_000L
+    /** Only a stop of 15 minutes or more counts as one (and shows in the timeline). */
+    const val MIN_STOP_MS = 15 * 60_000L
+    /** Standard gravity, m/s², to give accelerations in g. */
+    const val G = 9.80665f
     private const val NIGHT_SUN_ALTITUDE = -0.833
 
     /** Profile acceleration (m/s²) at or below which Fluidity loses nothing, and at which it loses everything. */
@@ -59,6 +62,8 @@ object StatsCalculator {
         var altMin = Float.NaN
         var altMax = Float.NaN
         var brakes = 0
+        var brakePeak = 0f
+        var accelPeak = 0f
         var accels = 0
         val bands = LongArray(BANDS_KMH.size + 1)
         val stops = ArrayList<Stop>()
@@ -93,7 +98,7 @@ object StatsCalculator {
                 else if (ref - a >= threshold) { loss += ref - a; ref = a }
             }
 
-            for (e in seg.data.events) if (e.brake) brakes++ else accels++
+            for (e in seg.data.events) if (e.brake) { brakes++; brakePeak = max(brakePeak, e.peak) } else { accels++; accelPeak = max(accelPeak, e.peak) }
 
             // Idle stops: standing still with the car on, between two stretches of driving.
             val still = { i: Int -> p.moving[i] < p.stepMs / 5 }
@@ -124,7 +129,7 @@ object StatsCalculator {
                     if (next.size > 0) next.lat[0] to next.lon[0] else 0.0 to 0.0
                 }
                 // Back-to-back segments (nothing between them) are not a stop.
-                if (gapMs > 0) stops += Stop(seg.end, gapMs, lat, lon, parked = true)
+                if (gapMs >= MIN_STOP_MS) stops += Stop(seg.end, gapMs, lat, lon, parked = true)
             }
 
             if (route.size > 0) {
@@ -176,6 +181,8 @@ object StatsCalculator {
             altMax = altMax,
             hardBrakes = brakes,
             hardAccels = accels,
+            hardestBrakeG = if (brakes > 0) brakePeak / G else Float.NaN,
+            hardestAccelG = if (accels > 0) accelPeak / G else Float.NaN,
             smoothness = fluidity,
             bandsMs = bands,
             nightShare = if (sampledMs > 0) nightMs.toFloat() / sampledMs else 0f,

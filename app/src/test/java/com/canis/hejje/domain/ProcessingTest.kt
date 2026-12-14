@@ -41,14 +41,22 @@ class ProcessingTest {
         assertTrue("worst deviation $worst m", worst < 6.0)
     }
 
+    @Test fun aStopOf15MinutesOrMore_counts() {
+        val sim = DriveSim().drive(120, 14f).drive(15, 0f, accel = 2f).idle(16 * 60).drive(120, 14f)
+        val stats = StatsCalculator.compute(listOf(sim.segment()))
+        assertEquals(1, stats.stops.count { !it.parked })
+        assertTrue(stats.stops.single().durationMs >= StatsCalculator.MIN_STOP_MS)
+    }
+
     @Test fun idleStop_countsAsIdleNotDistance() {
         val moving = DriveSim(positionNoiseM = 0.0).drive(120, 14f).drive(15, 0f, accel = 2f)
         val before = moving.points.size
         val sim = DriveSim(positionNoiseM = 3.0).drive(120, 14f).drive(15, 0f, accel = 2f).idle(120).drive(120, 14f)
         val stats = StatsCalculator.compute(listOf(sim.segment()))
         val idleStops = stats.stops.filter { !it.parked }
-        assertEquals(1, idleStops.size)
-        near(120_000.0, idleStops[0].durationMs.toDouble(), 15_000.0)
+        // Two minutes standing still is idle time; only 15 minutes or more is a stop.
+        assertEquals(0, idleStops.size)
+        near(120_000.0, stats.idleMs.toDouble(), 20_000.0)
         near(120_000.0, stats.idleMs.toDouble(), 15_000.0)
         // Jitter while standing still must not add distance: compare with twice the moving part.
         val oneWay = moving.points.zipWithNext { a, b -> Geo.distance(a.lat, a.lon, b.lat, b.lon) }.sum()

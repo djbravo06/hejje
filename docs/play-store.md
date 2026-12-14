@@ -95,6 +95,10 @@ Data types:
 | **Location → Precise location** | Yes | Yes | Trip start and end coordinates are sent to OpenStreetMap's Nominatim to show place names | Yes: Settings → "Look up place names" | App functionality |
 | **Location → Approximate location** | Yes | Yes | Map tile requests (OpenFreeMap, and AWS terrain tiles for replay videos) reveal the area being viewed; replay videos send the trip's date and rough position (about 10 km) to Open-Meteo for its weather | No (replay videos only when the user makes one) | App functionality |
 
+Optional GitHub backup: when the user sets it up with their own repository and token, trips and
+places are sent to that GitHub repository at the user's request, to an account the user controls.
+If Play counts this as sharing, declare Location (precise) as shared, optional, for backup.
+
 Not collected: personal info, financial info, health, messages, photos, audio, files, calendar,
 contacts, app activity, web history, device IDs, diagnostics. No analytics or crash-reporting
 code is included.

@@ -119,7 +119,8 @@ class LogicTest {
         assertEquals(2, segments.size)
         assertEquals(off, segments[0].end)
         val stats = StatsCalculator.compute(segments)
-        assertEquals(1, stats.stops.count { it.parked })
+        // Parked 10½ min: stopped time, but under 15 min it isn't counted as a stop.
+        assertEquals(0, stats.stops.count { it.parked })
         assertEquals(10 * 60_000L + 30_000L, stats.stoppedMs)
         assertEquals(stats.totalMs, stats.movingMs + stats.idleMs + stats.stoppedMs)
     }

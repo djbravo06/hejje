@@ -26,7 +26,7 @@ import java.io.File
 class AppContainer(val app: Application) {
     companion object {
         private const val KEY_STATS_VERSION = "statsVersion"
-        const val STATS_VERSION = 3
+        const val STATS_VERSION = 4
     }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -45,6 +45,7 @@ class AppContainer(val app: Application) {
 
     val places = PlaceRepository(db.places(), http, trips, settings)
     val backup = BackupManager(app, db, trips, settings)
+    val github by lazy { com.canis.hejje.data.GithubBackup(app, http, backup) }
     val replays by lazy { com.canis.hejje.replay.ReplayJobs(app, this) }
     private val buffer = RawBuffer(File(app.filesDir, "raw"), db.raw())
     val log = DriveLog(db.log(), scope)

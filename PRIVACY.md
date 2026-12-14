@@ -52,8 +52,14 @@ The app uses the internet for these things only:
    [Open-Meteo](https://open-meteo.com) for that trip's weather: it sends the date and the car's
    rough position each hour, rounded to about 10 km. The finished video stays on your phone
    until you share or save it. Private places are cut out of the video's route, as in share cards.
+4. **GitHub backup**, only if you turn it on in Settings with your own GitHub repository and access
+   token. After each trip, the app sends your trips (routes, times, notes, tags), places and
+   settings to that repository on [GitHub](https://github.com), which you own and should keep
+   private. The token is stored encrypted on your phone and is sent only to GitHub. Turning it off
+   forgets the token; what is already in the repository stays there until you delete it on GitHub.
 
 These services have their own privacy policies:
+[GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement),
 [OpenFreeMap](https://openfreemap.org/privacy/),
 [OpenStreetMap Foundation](https://osmfoundation.org/wiki/Privacy_Policy),
 [Amazon Web Services](https://aws.amazon.com/privacy/) and [Open-Meteo](https://open-meteo.com/en/terms#privacy).

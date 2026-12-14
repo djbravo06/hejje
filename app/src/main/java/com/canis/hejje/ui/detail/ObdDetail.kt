@@ -13,6 +13,7 @@ import com.canis.hejje.R
 import com.canis.hejje.domain.Formatter
 import com.canis.hejje.obd.ObdStats
 import com.canis.hejje.ui.ObdFormat
+import com.canis.hejje.ui.components.BandBars
 import com.canis.hejje.ui.components.SectionTitle
 import com.canis.hejje.ui.components.SeriesChart
 import com.canis.hejje.ui.components.StatRow
@@ -21,7 +22,7 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** The trip's car figures from the OBD adapter: engine, fuel use over time, and the car's health. */
+/** The trip's car figures from the OBD adapter: engine, time by RPM, and the car's health. */
 @Composable
 internal fun ObdSections(s: ObdStats, f: Formatter) {
     val est = stringResource(R.string.obd_est)
@@ -51,16 +52,9 @@ internal fun ObdSections(s: ObdStats, f: Formatter) {
                 Modifier.weight(1f),
             )
         }
-        // Fuel used per hour over the trip (estimated like the totals above).
-        if (s.fuel != null && s.fuelSeries.count { !it.isNaN() } >= 2) {
-            val peak = s.fuelSeries.filter { !it.isNaN() }.maxOrNull() ?: 0f
-            val top = max(4f, ceil(peak))
-            val perHour = stringResource(R.string.obd_per_hour, s.fuelUnit)
-            SectionTitle(stringResource(R.string.obd_fuel_over_time) + " · " + est)
-            SeriesChart(
-                s.fuelSeries, 0f, top, "%d %s".format(top.roundToInt(), perHour), null,
-                stringResource(R.string.obd_fuel_chart_description, "%.1f %s".format(peak, perHour)),
-            )
+        s.rpmBandsMs?.takeIf { it.sum() > 0 }?.let { bands ->
+            SectionTitle(stringResource(R.string.insights_rpm_bands))
+            BandBars(bands.toList(), f, label = ObdFormat::rpmBand)
         }
         // Trips stored before readings were checked: say what was left out.
         if (s.rpmLeftOut > 0) {

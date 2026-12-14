@@ -1,0 +1,187 @@
+package com.canis.hejje.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.canis.hejje.R
+import com.canis.hejje.data.GithubBackup
+import com.canis.hejje.data.GithubError
+import com.canis.hejje.ui.components.HejjeCard
+import com.canis.hejje.ui.components.HejjeTopBar
+import com.canis.hejje.ui.components.LocalContainer
+import com.canis.hejje.ui.components.ScreenPadding
+import com.canis.hejje.ui.components.SectionTitle
+import com.canis.hejje.ui.rememberFormatter
+import kotlinx.coroutines.launch
+import java.io.IOException
+
+/**
+ * Settings for the backup to a private GitHub repository: which repository, the access token
+ * (kept encrypted on the phone, never shown again), Wi-Fi only, and back up or restore now.
+ */
+@Composable
+fun GithubBackupScreen(onBack: () -> Unit) {
+    val container = LocalContainer.current
+    val github = container.github
+    val config by github.config.collectAsStateWithLifecycle()
+    val status by github.status.collectAsStateWithLifecycle()
+    val settings by container.settings.data.collectAsStateWithLifecycle()
+    val f = rememberFormatter(settings.miles)
+    val scope = rememberCoroutineScope()
+    var repo by rememberSaveable { mutableStateOf(config.repo) }
+    var token by remember { mutableStateOf("") }
+    var wifiOnly by rememberSaveable { mutableStateOf(config.wifiOnly) }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    val reasons = mapOf(
+        GithubBackup.Reason.BAD_TOKEN to stringResource(R.string.github_bad_token),
+        GithubBackup.Reason.NOT_FOUND to stringResource(R.string.github_not_found),
+        GithubBackup.Reason.NO_WRITE to stringResource(R.string.github_no_write),
+        GithubBackup.Reason.PUBLIC to stringResource(R.string.github_public),
+        GithubBackup.Reason.BAD_REPO to stringResource(R.string.github_bad_repo),
+        GithubBackup.Reason.NETWORK to stringResource(R.string.github_network),
+        GithubBackup.Reason.NO_VAULT to stringResource(R.string.github_no_vault),
+    )
+    val okText = stringResource(R.string.github_connected, repo)
+    val upToDate = stringResource(R.string.github_up_to_date)
+    val backedUp = stringResource(R.string.github_backed_up)
+    val restoredText = stringResource(R.string.github_restored)
+    fun reasonOf(code: String) = runCatching { reasons[GithubBackup.Reason.valueOf(code)] }.getOrNull() ?: code
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        HejjeTopBar(stringResource(R.string.github_title), onBack = onBack)
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding()
+                .padding(horizontal = ScreenPadding).padding(bottom = 32.dp),
+        ) {
+            Text(stringResource(R.string.github_intro), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
+            HejjeCard(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+                Text(stringResource(R.string.github_steps), style = MaterialTheme.typography.bodyMedium)
+            }
+            SectionTitle(stringResource(R.string.github_where))
+            OutlinedTextField(
+                repo, { repo = it }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text(stringResource(R.string.github_repo)) }, placeholder = { Text("you/hejje-backup") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                token, { token = it }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text(stringResource(R.string.github_token)) },
+                placeholder = { Text(if (config.hasToken) stringResource(R.string.github_token_saved) else "github_pat_…") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp).toggleable(wifiOnly, role = Role.Switch) { wifiOnly = it },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(R.string.github_wifi_only), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(wifiOnly, onCheckedChange = null)
+            }
+            Button(
+                enabled = !busy && repo.isNotBlank() && (token.isNotBlank() || config.hasToken),
+                onClick = {
+                    val failed = github.save(repo, wifiOnly, token.ifBlank { null })
+                    token = ""
+                    repo = github.normalize(repo)
+                    if (failed != null) { result = reasons[failed]; return@Button }
+                    busy = true
+                    scope.launch {
+                        val check = github.test()
+                        result = when (check) {
+                            is GithubBackup.Check.Ok -> okText.also { github.schedule(0) }
+                            is GithubBackup.Check.Failed -> reasons[check.reason]
+                        }
+                        busy = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            ) { Text(stringResource(R.string.github_save)) }
+
+            if (busy) CircularProgressIndicator(Modifier.padding(top = 16.dp).align(Alignment.CenterHorizontally))
+            result?.let { Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp)) }
+
+            if (config.on) {
+                SectionTitle(stringResource(R.string.github_backup))
+                Text(
+                    when {
+                        status.at == 0L -> stringResource(R.string.github_never)
+                        status.ok -> stringResource(R.string.github_last, f.relative(status.at, System.currentTimeMillis()), status.trips)
+                        else -> stringResource(R.string.github_last_failed, reasonOf(status.message))
+                    },
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(stringResource(R.string.github_when), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            result = try {
+                                val s = github.sync()
+                                if (s.added + s.changed + s.removed == 0) upToDate else backedUp
+                            } catch (e: GithubError) {
+                                reasonOf(github.status.value.message)
+                            } catch (e: IOException) {
+                                reasons[GithubBackup.Reason.NETWORK]
+                            }
+                            busy = false
+                        }
+                    }) { Text(stringResource(R.string.github_now)) }
+                    OutlinedButton(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            result = try {
+                                val r = github.restore()
+                                String.format(restoredText, r.added, r.duplicates)
+                            } catch (e: GithubError) {
+                                reasons[if (e.code == 401) GithubBackup.Reason.BAD_TOKEN else GithubBackup.Reason.NOT_FOUND]
+                            } catch (e: IOException) {
+                                reasons[GithubBackup.Reason.NETWORK]
+                            }
+                            busy = false
+                        }
+                    }) { Text(stringResource(R.string.github_restore)) }
+                }
+                TextButton(onClick = { github.turnOff(); repo = ""; result = null }, modifier = Modifier.padding(top = 8.dp)) {
+                    Text(stringResource(R.string.github_off))
+                }
+            }
+        }
+    }
+}

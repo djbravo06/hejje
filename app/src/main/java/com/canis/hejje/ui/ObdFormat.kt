@@ -5,6 +5,16 @@ import kotlin.math.roundToInt
 
 /** How OBD figures read on screen; shared by the phone and the car screens. */
 object ObdFormat {
+    /** RPM band label such as "1,000–2,000 rpm" ([com.canis.hejje.obd.ObdStats.RPM_BANDS]). */
+    fun rpmBand(i: Int): String {
+        val l = com.canis.hejje.obd.ObdStats.RPM_BANDS
+        return when (i) {
+            0 -> "0–%,d rpm".format(l[0])
+            l.size -> "%,d+ rpm".format(l.last())
+            else -> "%,d–%,d rpm".format(l[i - 1], l[i])
+        }
+    }
+
     /** Distance per unit of fuel: "15.8 km/L", "37.2 mpg", "22.0 km/kg". */
     fun economy(kmPerUnit: Float, unit: String, miles: Boolean): String = when {
         kmPerUnit.isNaN() || kmPerUnit <= 0f -> "–"

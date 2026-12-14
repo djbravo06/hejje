@@ -178,6 +178,18 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                         else -> stringResource(R.string.settings_auto_backup_last, folderName ?: "", f.relative(s.lastBackup, System.currentTimeMillis()))
                     },
                 ) { folder.launch(null) }
+                val gh by container.github.config.collectAsStateWithLifecycle()
+                val ghStatus by container.github.status.collectAsStateWithLifecycle()
+                SettingRow(
+                    stringResource(R.string.settings_github),
+                    when {
+                        !gh.on -> stringResource(R.string.settings_github_off)
+                        ghStatus.at == 0L -> stringResource(R.string.settings_github_ready, gh.repo)
+                        !ghStatus.ok -> stringResource(R.string.settings_github_failed, gh.repo)
+                        else -> stringResource(R.string.settings_github_on, gh.repo, f.relative(ghStatus.at, System.currentTimeMillis()))
+                    },
+                    chevron = true,
+                ) { onOpen(Routes.GITHUB) }
                 if (s.backupUri != null) {
                     SettingRow(stringResource(R.string.settings_backup_keep), pluralStringResource(R.plurals.backup_count, s.backupKeep, s.backupKeep)) { picker = Picker.KEEP }
                     SettingRow(stringResource(R.string.settings_auto_backup_stop)) { set { it.copy(backupUri = null) } }

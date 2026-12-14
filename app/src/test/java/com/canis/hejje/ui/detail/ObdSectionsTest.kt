@@ -16,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The trip page's engine section charts fuel used per hour (not RPM). */
+/** The trip page's engine section: figures and time by RPM band (no fuel graph). */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-420dpi")
@@ -31,18 +31,21 @@ class ObdSectionsTest {
 
     private fun show(s: ObdStats) = rule.setContent { HejjeTheme { Column(Modifier.verticalScroll(rememberScrollState())) { ObdSections(s, Formatter()) } } }
 
-    @Test fun fuelUseOverTime_replacesTheRpmChart() {
-        // Peak 3.9 L/h: the chart's top line is 4 L/h.
+    @Test fun noFuelGraph_averageAndTopRpmStay() {
         show(stats(.8f, FloatArray(40) { 1.5f + it % 7 * .4f }))
-        rule.onNodeWithText("Fuel use over time · est.").assertExists()
-        rule.onNodeWithText("4 L/h").assertExists()
-        rule.onNodeWithText("RPM over time").assertDoesNotExist()
-        // The average and top RPM stay as a figure.
+        rule.onNodeWithText("Fuel use over time · est.").assertDoesNotExist()
         rule.onNodeWithText("1,407 / 3,127").assertExists()
     }
 
-    @Test fun noFuelFigures_noFuelChart() {
+    @Test fun timeByRpm_showsEachBand() {
+        show(stats(.8f, FloatArray(40) { 2f }).copy(rpmBandsMs = longArrayOf(60_000, 600_000, 240_000, 30_000, 0)))
+        rule.onNodeWithText("Time by RPM").assertExists()
+        rule.onNodeWithText("1,000–2,000 rpm").assertExists()
+        rule.onNodeWithText("10 min").assertExists()
+    }
+
+    @Test fun noRpmReadings_noRpmBands() {
         show(stats(null, FloatArray(40) { Float.NaN }))
-        rule.onNodeWithText("Fuel use over time · est.").assertDoesNotExist()
+        rule.onNodeWithText("Time by RPM").assertDoesNotExist()
     }
 }

@@ -127,6 +127,9 @@ data class TripStats(
     val altMax: Float,
     val hardBrakes: Int,
     val hardAccels: Int,
+    /** The hardest braking and the hardest acceleration, in g; NaN when there were none. */
+    val hardestBrakeG: Float = Float.NaN,
+    val hardestAccelG: Float = Float.NaN,
     /** Fluidity, 0-100 (stored under its earlier name). */
     val smoothness: Int,
     val bandsMs: LongArray,

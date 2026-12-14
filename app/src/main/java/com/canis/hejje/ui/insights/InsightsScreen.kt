@@ -64,6 +64,7 @@ import com.canis.hejje.ui.theme.LocalPalette
 import com.canis.hejje.ui.trips.TripCard
 import com.canis.hejje.domain.StatsCalculator
 import com.canis.hejje.obd.ObdStats
+import com.canis.hejje.ui.ObdFormat
 import com.canis.hejje.obd.RpmLimit
 import com.canis.hejje.ui.components.BandBars
 import kotlinx.coroutines.Dispatchers
@@ -201,7 +202,7 @@ fun InsightsScreen(onTrip: (Long) -> Unit, onStretch: () -> Unit = {}) {
                         BandBars(u.bandsMs.toList(), f)
                         if (u.rpmBandsMs != null && u.rpmBandsMs.sum() > 0) {
                             SectionTitle(stringResource(R.string.insights_rpm_bands))
-                            BandBars(u.rpmBandsMs.toList(), f, label = { rpmBand(it) })
+                            BandBars(u.rpmBandsMs.toList(), f, label = ObdFormat::rpmBand)
                         }
                     }
                 }
@@ -316,16 +317,6 @@ private fun TotalsCard(t: Totals, previous: Totals?, f: Formatter, modifier: Mod
                 Modifier.weight(1f), MaterialTheme.typography.titleMedium,
             )
         }
-    }
-}
-
-/** RPM band label such as "1,000–2,000 rpm". */
-private fun rpmBand(i: Int): String {
-    val l = ObdStats.RPM_BANDS
-    return when (i) {
-        0 -> "0–%,d rpm".format(l[0])
-        l.size -> "%,d+ rpm".format(l.last())
-        else -> "%,d–%,d rpm".format(l[i - 1], l[i])
     }
 }
 

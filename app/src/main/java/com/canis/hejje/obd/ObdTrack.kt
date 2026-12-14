@@ -214,6 +214,8 @@ data class ObdStats(
     val rpmLimit: Float = RpmLimit.UNSET,
     /** Fuel used per hour in each profile window over the whole trip (NaN where unknown), for the chart. */
     val fuelSeries: FloatArray = FloatArray(0),
+    /** Time in each RPM band ([RPM_BANDS]); null without RPM readings. */
+    val rpmBandsMs: LongArray? = null,
 ) {
     companion object {
         /** Warm: the coolant at which the engine counts as warmed up. */
@@ -323,6 +325,7 @@ data class ObdStats(
                 stepMs = step,
                 rpmLeftOut = leftOut,
                 rpmLimit = rpmLimit,
+                rpmBandsMs = rpmBands(segments, rpmLimit),
                 fuelSeries = fuelSeries,
             )
         }

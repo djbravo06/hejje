@@ -283,8 +283,10 @@ fun TripDetailScreen(
                     )
                     Spacer(Modifier.height(14.dp))
                     StatRow {
-                        StatTile(labelDistance, f.distanceValue(countUp(trip.distanceM.toFloat()).toDouble()) + " " + f.distanceUnit, Modifier.weight(1f))
-                        StatTile(labelDuration, f.duration(countUp(trip.totalMs.toFloat()).toLong()), Modifier.weight(1f))
+                        val small = MaterialTheme.typography.titleMedium
+                        StatTile(labelDistance, f.distanceValue(countUp(trip.distanceM.toFloat()).toDouble()) + " " + f.distanceUnit, Modifier.weight(1f), small)
+                        StatTile(stringResource(R.string.stat_total_time), f.duration(countUp(trip.totalMs.toFloat()).toLong()), Modifier.weight(1f), small)
+                        StatTile(stringResource(R.string.stat_moving), f.duration(countUp(trip.movingMs.toFloat()).toLong()), Modifier.weight(1f), small)
                     }
                     StatRow {
                         StatTile(labelAvg, f.speed(countUp(trip.avgMovingSpeed)), Modifier.weight(1f))
@@ -505,6 +507,11 @@ fun TripDetailScreen(
     }
 }
 
+/** "3 · up to 0.42 g": how many, and how hard the hardest was. */
+@Composable
+private fun hardLabel(count: Int, hardestG: Float): String =
+    if (count == 0 || hardestG.isNaN()) count.toString() else stringResource(R.string.stat_hard_value, count, "%.2f".format(hardestG))
+
 @Composable
 private fun OverlayButton(icon: ImageVector, description: String, onClick: () -> Unit) {
     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f), shadowElevation = 1.dp) {
@@ -541,10 +548,10 @@ internal fun StatsSections(s: TripStats, baro: Boolean, f: Formatter) {
         SectionTitle(stringResource(R.string.detail_style))
         StatRow {
             StatTile(stringResource(R.string.stat_smoothness), stringResource(R.string.stat_smoothness_value, countUp(s.smoothness.toFloat()).roundToInt()), Modifier.weight(1f))
-            StatTile(stringResource(R.string.stat_hard_braking), s.hardBrakes.toString(), Modifier.weight(1f))
+            StatTile(stringResource(R.string.stat_hard_braking), hardLabel(s.hardBrakes, s.hardestBrakeG), Modifier.weight(1f))
         }
         StatRow {
-            StatTile(stringResource(R.string.stat_hard_accel), s.hardAccels.toString(), Modifier.weight(1f))
+            StatTile(stringResource(R.string.stat_hard_accel), hardLabel(s.hardAccels, s.hardestAccelG), Modifier.weight(1f))
             if (!s.cornering.isNaN() && s.sensorShare >= 0.2f) {
                 val label = when {
                     s.cornering < StatsCalculator.GENTLE_CORNERING -> R.string.cornering_gentle
