@@ -1,5 +1,6 @@
 package com.canis.hejje.ui.detail
 
+import androidx.compose.material3.HorizontalDivider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
@@ -121,8 +122,7 @@ private const val MAP_AFTER_TRANSITION_MS = 320L
 fun TripDetailScreen(
     tripId: Long,
     onBack: () -> Unit,
-    onStretch: () -> Unit = {},
-    onPart: () -> Unit = {},
+    onSegment: () -> Unit = {},
     onReplay: () -> Unit = {},
 ) {
     val vm = hejjeViewModel(key = "trip-$tripId") { TripDetailViewModel(it, tripId) }
@@ -144,6 +144,7 @@ fun TripDetailScreen(
 
     var selected by rememberSaveable { mutableIntStateOf(-1) }
     var picked by remember { mutableStateOf<HardEvent?>(null) }
+    var merging by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<EditMode?>(null) }
     var newTag by remember { mutableStateOf(false) }
@@ -453,17 +454,19 @@ fun TripDetailScreen(
                         fun entry(text: Int, enabled: Boolean = true, action: () -> Unit) = DropdownMenuItem(
                             text = { Text(stringResource(text)) }, enabled = enabled, onClick = { menu = false; action() },
                         )
+                        // Four groups: look closer, change the trip, take it elsewhere, remove it.
+                        entry(R.string.segment_select, state.routes.isNotEmpty()) { onSegment() }
+                        entry(R.string.replay_menu, state.routes.isNotEmpty()) { onReplay() }
+                        HorizontalDivider()
                         entry(R.string.detail_trim, state.chart.size > 2) { editPoint = 0; edit = EditMode.TRIM }
                         entry(R.string.detail_split, state.chart.size > 2) { editPoint = state.chart.size / 2; edit = EditMode.SPLIT }
-                        state.previous?.let { p -> entry(R.string.detail_merge_previous) { vm.merge(p.id) { u -> haptics.confirm(); undo.show(if (u != null) msgMerged else msgFailed, u) } } }
-                        state.next?.let { n -> entry(R.string.detail_merge_next) { vm.merge(n.id) { u -> haptics.confirm(); undo.show(if (u != null) msgMerged else msgFailed, u) } } }
-                        entry(R.string.detail_part_stats, state.routes.isNotEmpty()) { onPart() }
-                        entry(R.string.detail_measure_stretch, state.routes.isNotEmpty()) { onStretch() }
-                        entry(R.string.replay_menu, state.routes.isNotEmpty()) { onReplay() }
+                        entry(R.string.detail_merge, state.previous != null || state.next != null) { merging = true }
+                        HorizontalDivider()
                         entry(R.string.detail_export_gpx) {
                             val day = trip?.let { Insights.dayOf(it.startTime, ZoneId.systemDefault()) } ?: LocalDate.now()
                             gpx.launch("hejje-$day-${trip?.let { f.time(it.startTime).replace(":", "") }}.gpx")
                         }
+                        HorizontalDivider()
                         entry(R.string.action_delete) { vm.delete { u -> haptics.confirm(); undo.show(if (u != null) msgDeleted else msgFailed, u) } }
                     }
                 }
@@ -477,6 +480,30 @@ fun TripDetailScreen(
             vm.nameStop(p, purpose, name)
             naming = null
         }
+    }
+
+    if (merging) {
+        // Merge with the trip just before or just after, saying when each was.
+        AlertDialog(
+            onDismissRequest = { merging = false },
+            title = { Text(stringResource(R.string.detail_merge)) },
+            text = {
+                Column {
+                    state.previous?.let { p ->
+                        TextButton(onClick = { merging = false; vm.merge(p.id) { u -> haptics.confirm(); undo.show(if (u != null) msgMerged else msgFailed, u) } }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.detail_merge_previous_at, f.time(p.startTime) + " – " + f.time(p.endTime)), modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    state.next?.let { n ->
+                        TextButton(onClick = { merging = false; vm.merge(n.id) { u -> haptics.confirm(); undo.show(if (u != null) msgMerged else msgFailed, u) } }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.detail_merge_next_at, f.time(n.startTime) + " – " + f.time(n.endTime)), modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { merging = false }) { Text(stringResource(R.string.action_cancel), color = colors.onSurfaceVariant) } },
+        )
     }
 
     if (newTag) {

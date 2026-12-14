@@ -1,5 +1,7 @@
 package com.canis.hejje.data
 
+import com.canis.hejje.domain.BackupRoadSegment
+import com.canis.hejje.data.db.RoadSegmentEntity
 import android.content.Context
 import android.net.Uri
 import androidx.core.net.toUri
@@ -50,6 +52,7 @@ class BackupManager(
             settings = settings.export(settings.current),
             tags = trips.allTags().map { it.name },
             zones = db.zones().all().map { BackupZone(it.name, it.lat, it.lon, it.radiusM, it.icon, it.hide, it.tag, it.rating, it.purpose) },
+            roadSegments = db.roadSegments().all().sortedBy { it.createdAt }.map { BackupRoadSegment(it.name, it.aLat, it.aLon, it.bLat, it.bLon) },
             trips = trips.all().map { t ->
                 BackupTrip(
                     t.uuid, t.note, t.startPlace, t.endPlace, trips.tagNames(t.id),
@@ -72,6 +75,7 @@ class BackupManager(
             settings = settings.export(settings.current),
             tags = trips.allTags().map { it.name },
             zones = db.zones().all().map { BackupZone(it.name, it.lat, it.lon, it.radiusM, it.icon, it.hide, it.tag, it.rating, it.purpose) },
+            roadSegments = db.roadSegments().all().sortedBy { it.createdAt }.map { BackupRoadSegment(it.name, it.aLat, it.aLon, it.bLat, it.bLon) },
         )
         val out = LinkedHashMap<String, ByteArray>()
         out[META_FILE] = gz { HejjeJson.encodeToStream(BackupFile.serializer(), meta, it) }
@@ -127,6 +131,9 @@ class BackupManager(
         var duplicates = 0
         var failed = 0
         file.tags.forEach { trips.createTag(it) }
+        val roads = db.roadSegments().all()
+        file.roadSegments.filter { r -> roads.none { it.aLat == r.aLat && it.aLon == r.aLon && it.bLat == r.bLat && it.bLon == r.bLon } }
+            .forEach { db.roadSegments().upsert(RoadSegmentEntity(name = it.name, aLat = it.aLat, aLon = it.aLon, bLat = it.bLat, bLon = it.bLon, createdAt = System.currentTimeMillis())) }
         val zones = db.zones().all()
         file.zones.filter { z -> zones.none { it.lat == z.lat && it.lon == z.lon && it.radiusM == z.radiusM } }
             .forEach { db.zones().upsert(ZoneEntity(0, it.name, it.lat, it.lon, it.radiusM, it.icon, it.hide, it.tag, it.rating, it.purpose)) }

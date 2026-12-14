@@ -1,5 +1,8 @@
 package com.canis.hejje.ui.components
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.res.stringResource
+import com.canis.hejje.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -162,6 +165,8 @@ fun Heatmap(
     onDay: (LocalDate) -> Unit,
     dayDescription: (LocalDate, Double) -> String,
     modifier: Modifier = Modifier,
+    /** The period being looked at: days outside it are faded. */
+    range: ClosedRange<LocalDate>? = null,
 ) {
     val palette = LocalPalette.current
     val empty = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -172,9 +177,9 @@ fun Heatmap(
     val start = lastWeek.minusWeeks((weeks - 1).toLong())
     val peak = remember(daily) { daily.values.maxOrNull() ?: 0.0 }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = weeks - 1)
-    val cell = 18.dp
+    val cell = 22.dp
     val locale = LocalConfiguration.current.locales[0]
-    val gap = 4.dp
+    val gap = 3.dp
     LazyRow(modifier, state = state, horizontalArrangement = Arrangement.spacedBy(gap), contentPadding = PaddingValues(horizontal = ScreenPadding)) {
         items(weeks) { w ->
             val monday = start.plusWeeks(w.toLong())
@@ -199,12 +204,13 @@ fun Heatmap(
                         distance <= 0.0 -> empty
                         else -> palette.accentShade(sqrt(distance / peak.coerceAtLeast(1.0)).toFloat())
                     }
+                    val faded = range != null && day !in range
                     val ring = if (day == selected) palette.accentText else Color.Transparent
                     val description = dayDescription(day, distance)
                     Box(
                         Modifier.size(cell).clip(RoundedCornerShape(5.dp))
                             .drawBehind {
-                                drawRect(color)
+                                drawRect(if (faded) color.copy(alpha = color.alpha * 0.35f) else color)
                                 drawRoundRect(ring, style = Stroke(2.dp.toPx()), cornerRadius = CornerRadius(5.dp.toPx()))
                             }
                             .then(if (day <= today) Modifier.clickable { onDay(day) }.semantics { contentDescription = description } else Modifier),
@@ -212,6 +218,24 @@ fun Heatmap(
                 }
             }
         }
+    }
+}
+
+/** Less ▪▪▪▪ More: what the calendar's shades mean. */
+@Composable
+fun HeatmapKey(modifier: Modifier = Modifier) {
+    val palette = LocalPalette.current
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.heat_less), style = MaterialTheme.typography.labelSmall, color = muted)
+        Spacer(Modifier.width(6.dp))
+        Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh))
+        for (v in listOf(0.25f, 0.5f, 0.75f, 1f)) {
+            Spacer(Modifier.width(3.dp))
+            Box(Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(palette.accentShade(v)))
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(R.string.heat_more), style = MaterialTheme.typography.labelSmall, color = muted)
     }
 }
 

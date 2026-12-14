@@ -323,7 +323,8 @@ class GithubBackup(
     }
 
     /** Schedules a backup whenever a trip is saved, edited or deleted. */
-    fun watch(scope: CoroutineScope, trips: Flow<List<TripWithTags>>) {
+    fun watch(scope: CoroutineScope, trips: Flow<List<TripWithTags>>, roadSegments: Flow<List<Any>> = kotlinx.coroutines.flow.emptyFlow()) {
+        scope.launch { roadSegments.distinctUntilChanged().drop(1).collect { schedule() } }
         scope.launch {
             trips.map { list -> list.map { listOf(it.trip.uuid, it.trip.startTime, it.trip.endTime, it.trip.note, it.trip.startPlace, it.trip.endPlace, it.tags.map { t -> t.name }) } }
                 .distinctUntilChanged().drop(1).collect { schedule() }

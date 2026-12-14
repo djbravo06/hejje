@@ -2,6 +2,7 @@ package com.canis.hejje.domain
 
 import com.canis.hejje.domain.RecordingStateMachine.Effect
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -136,24 +137,45 @@ class LogicTest {
             trip(3, 1, 30.0, listOf("Errand"), "Market"), trip(4, 2, 5.0), trip(5, 2, 7.0, place = "Office"), trip(6, -10, 100.0),
         )
         val today = LocalDate.of(2026, 1, 7)
-        val d = Insights.compute(trips, today, zone)
+        fun period(kind: PeriodKind, back: Int = 0) = Periods.compute(trips, Period.of(kind, today, back, LocalDate.of(2025, 12, 26)), today, zone)
+        val week = period(PeriodKind.WEEK)
         assertEquals(LocalDate.of(2026, 1, 5), Insights.weekStart(today))
         assertEquals(LocalDate.of(2026, 1, 5), Insights.weekStart(LocalDate.of(2026, 1, 11)))
-        assertEquals(4, d.week.trips)
-        assertEquals(62_000.0, d.week.distanceM, 0.1)
-        assertEquals(1, d.lastWeek.trips)
-        assertEquals(5, d.month.trips)
-        assertEquals(6, d.allTime.trips)
-        assertEquals(6L, d.longest?.id)
-        assertEquals(6L, d.topSpeed?.id)
-        assertEquals(4, d.currentStreak)
-        assertEquals(4, d.longestStreak)
-        assertEquals("Office" to 3, d.places.first())
-        assertEquals(TagStat("Work", 2, 30_000.0), d.tags.first())
-        assertEquals(12_000.0, d.daily[today]!!, 0.1)
+        assertEquals(4, week.totals.trips)
+        assertEquals(62_000.0, week.totals.distanceM, 0.1)
+        assertEquals(7, week.buckets.size)
+        assertEquals(12_000.0, week.buckets[2].distanceM, 0.1)
+        // While the week runs (Monday to Wednesday), last week is compared up to Wednesday too: nothing then.
+        assertEquals(0, week.previous!!.trips)
+        assertEquals(1, period(PeriodKind.WEEK, back = 1).totals.trips)
+        assertEquals(5, period(PeriodKind.MONTH).totals.trips)
+        val all = period(PeriodKind.ALL)
+        assertEquals(6, all.totals.trips)
+        assertNull(all.previous)
+        assertEquals(6L, all.longest?.id)
+        assertEquals(6L, all.topSpeed?.id)
+        // Highlights follow the period: this week's longest is the 30 km drive.
+        assertEquals(3L, week.longest?.id)
+        assertEquals(4, week.currentStreak)
+        assertEquals(3, week.longestStreak)
+        assertEquals(4, all.longestStreak)
+        assertEquals("Office", all.places.first().name)
+        assertEquals(3, all.places.first().ids.size)
+        assertEquals(Group("Work", listOf(1L, 2L), 30_000.0), all.tags.first())
         // A day without driving keeps yesterday's streak alive until the day is over.
-        assertEquals(4, Insights.compute(trips, today.plusDays(1), zone).currentStreak)
-        assertEquals(0, Insights.compute(trips, today.plusDays(2), zone).currentStreak)
+        assertEquals(4, Periods.compute(trips, Period.of(PeriodKind.WEEK, today.plusDays(1), 0, null), today.plusDays(1), zone).currentStreak)
+        assertEquals(0, Periods.compute(trips, Period.of(PeriodKind.WEEK, today.plusDays(2), 0, null), today.plusDays(2), zone).currentStreak)
+    }
+
+    @Test fun insights_rushHoursAreWeekdayMorningsAndEvenings() {
+        val zone = ZoneId.of("Asia/Kolkata")
+        val monday = LocalDate.of(2026, 1, 5)
+        fun at(d: LocalDate, h: Int, m: Int = 0) = d.atTime(h, m).atZone(zone).toInstant().toEpochMilli()
+        fun trip(a: Long, b: Long) = TripSummary(1, a, b, 10_000.0, b - a, 20f)
+        // 07:30-08:30 on a Monday: half of it in rush hour.
+        assertEquals(30 * 60_000L, Periods.rushMs(trip(at(monday, 7, 30), at(monday, 8, 30)), zone))
+        // The same on a Saturday: none.
+        assertEquals(0L, Periods.rushMs(trip(at(monday.plusDays(5), 7, 30), at(monday.plusDays(5), 8, 30)), zone))
     }
 
     @Test fun formatter_friendlyNumbers() {

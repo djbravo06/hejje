@@ -161,7 +161,7 @@ class ScreensTest {
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         await("This week")
         rule.onNodeWithText("Insights").performClick()
-        await("Driving calendar")
+        await("Per trip")
         shot("small-insights")
         rule.onNodeWithText("Settings").performClick()
         await("Car Bluetooth device")
@@ -242,16 +242,28 @@ class ScreensTest {
     @Test fun insights_showsTotalsCalendarAndTags() {
         await("This week")
         rule.onNodeWithText("Insights").performClick()
-        await("Driving calendar")
+        await("Per trip")
         shot("insights-light-1")
+        // Every section follows the period: all time has every tag.
+        rule.onNodeWithText("All").performClick()
+        await("Since")
         scrollTo("By tag")
         shot("insights-light-2")
+        scrollTo("Segments")
+        shot("insights-light-3")
+        // Step back a week, then a month.
+        scrollTo("Week")
+        rule.onNodeWithText("Week").performClick()
+        rule.onNodeWithContentDescription("Earlier period").performClick()
+        await("Last week")
+        rule.onNodeWithText("Month").performClick()
+        shot("insights-month")
     }
 
     @Test @Config(qualifiers = "+night") fun insights_dark() {
         await("This week")
         rule.onNodeWithText("Insights").performClick()
-        await("Driving calendar")
+        await("Per trip")
         shot("insights-dark")
     }
 
@@ -308,12 +320,11 @@ class ScreensTest {
     @Test fun stretch_comparesEveryDriveBetweenTwoPoints() {
         await("This week")
         rule.onNodeWithText("Insights").performClick()
-        await("Driving calendar")
-        // The stretch entry sits below the calendar and this period's idle time and bands.
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Pick two points", substring = true))
-        await("Pick two points")
-        rule.onNodeWithText("Pick two points", substring = true).performClick()
-        await("Tap where the stretch starts")
+        await("Per trip")
+        // New segments start from the Segments section at the end of Insights.
+        scrollTo("New segment")
+        rule.onNodeWithText("New segment").performClick()
+        await("Tap where the segment starts")
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Map of the roads", substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.mainClock.advanceTimeBy(1_000)
         // Without the map engine (as in tests) the map is drawn on a canvas that frames the latest drives.
@@ -331,6 +342,13 @@ class ScreensTest {
         rule.onNodeWithText("Typical").assertExists()
         rule.onNodeWithText("Vs straight line").assertExists()
         shot("stretch")
+        // Save it; it is listed in Insights with its usual time.
+        rule.onNodeWithContentDescription("Save segment").performClick()
+        await("Hosur Road to office")
+        rule.onNode(hasSetTextAction()).performTextInput("Gate to junction")
+        rule.onNodeWithText("Save").performClick()
+        rule.waitUntil(10_000) { runBlocking { app.container.db.roadSegments().all().any { it.name == "Gate to junction" } } }
+        rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Remove from saved", substring = true).fetchSemanticsNodes().isNotEmpty() }
         // Each drive opens that part of its trip, with the full set of stats.
         scrollTo("Each drive")
         rule.onAllNodesWithText(newestDay() + ",", substring = true).onFirst().performClick()
@@ -370,9 +388,9 @@ class ScreensTest {
         rule.onAllNodesWithText("Home → Indiranagar").onFirst().performClick()
         await("Distance")
         rule.onNodeWithContentDescription("More options").performClick()
-        await("Stats for part of this trip")
-        rule.onNodeWithText("Stats for part of this trip").performClick()
-        await("Tap where the part starts")
+        await("Select a segment")
+        rule.onNodeWithText("Select a segment").performClick()
+        await("Tap where the segment starts")
         rule.waitUntil(10_000) { rule.onAllNodesWithContentDescription("Map of the roads", substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.mainClock.advanceTimeBy(1_000)
         val trip = runBlocking { app.container.trips.all().first { it.uuid == "t2" } }
@@ -396,6 +414,13 @@ class ScreensTest {
         val after = rule.onAllNodesWithText(" – ", substring = true).fetchSemanticsNodes().first().config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text
         assertTrue("start moved earlier: $before → $after", after.substringBefore(" –") < before.substringBefore(" –") || after.substringBefore(" –") == app.formatter().time(segments.first().start))
         shot("part-fine-tuned")
+        // The same two points on every drive.
+        rule.onNodeWithText("All drives", substring = true).performClick()
+        // Every drive is searched off the main thread, a moment after the points settle.
+        rule.waitUntil(30_000) { rule.mainClock.advanceTimeBy(500); rule.onAllNodesWithText("Each drive").fetchSemanticsNodes().isNotEmpty() }
+        shot("segment-all-drives")
+        rule.onNodeWithText("This drive").performClick()
+        await("Show stats")
         rule.onNodeWithText("Show stats").performClick()
         await("Open the whole trip")
         rule.onNodeWithText("Part of", substring = true).assertExists()

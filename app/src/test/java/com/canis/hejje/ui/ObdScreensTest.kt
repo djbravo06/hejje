@@ -128,7 +128,8 @@ class ObdScreensTest {
     @Test fun insights_showIdleTimeAndTimeBySpeedAndRpm() {
         await("This week")
         rule.onNodeWithText("Insights").performClick()
-        await("Driving calendar")
+        await("Per trip")
+        rule.onNodeWithText("All").performClick()
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("4,000+ rpm"))
         await("4,000+ rpm")
         shot("obd-insights")

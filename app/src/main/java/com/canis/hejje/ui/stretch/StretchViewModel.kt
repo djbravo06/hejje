@@ -1,5 +1,8 @@
 package com.canis.hejje.ui.stretch
 
+import com.canis.hejje.data.db.RoadSegmentEntity
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.canis.hejje.AppContainer
@@ -35,6 +38,11 @@ data class StretchState(
     val span: Pair<Long, Long>? = null,
     /** The range the fine-tune slider covers: the picked part with room either side, within the trip. */
     val window: Pair<Long, Long>? = null,
+    /** A segment of one trip: every drive, of any trip, through the same two points. */
+    val others: StretchSummary? = null,
+    val othersSearching: Boolean = false,
+    /** The saved segment these points belong to, if saved. */
+    val savedId: Long? = null,
 )
 
 /**
@@ -42,14 +50,20 @@ data class StretchState(
  * With [onlyTrip], only the trip [fromTrip] is used (choosing a part of one trip), and the two
  * points may be tapped in either order.
  */
-class StretchViewModel(private val container: AppContainer, fromTrip: Long?, private val onlyTrip: Boolean = false) : ViewModel() {
+class StretchViewModel(
+    private val container: AppContainer, fromTrip: Long?, private val onlyTrip: Boolean = false, private val savedId: Long? = null,
+) : ViewModel() {
     private var tracks: List<TripTrack> = emptyList()
+    /** Every trip, to compare a segment of one trip with all drives through it. */
+    private var allTracks: List<TripTrack> = emptyList()
+    private var othersJob: Job? = null
     private val _state = MutableStateFlow(StretchState(fromTrip = fromTrip))
     val state: StateFlow<StretchState> = _state
 
     init {
         viewModelScope.launch {
-            val loaded = container.trips.tracks().let { all -> if (onlyTrip) all.filter { it.tripId == fromTrip } else all }
+            val everything = container.trips.tracks()
+            val loaded = if (onlyTrip) everything.filter { it.tripId == fromTrip } else everything
             val settings = container.settings.current
             val hidden = if (settings.zonesInApp) {
                 container.db.zones().all().filter { it.hide }.map { Zone(it.lat, it.lon, it.radiusM) }
@@ -61,8 +75,15 @@ class StretchViewModel(private val container: AppContainer, fromTrip: Long?, pri
                 lines to (focus?.let(::draw) ?: loaded.take(FRAME_TRIPS).flatMap(::draw))
             }
             tracks = loaded
+            allTracks = everything
             val span = if (onlyTrip) loaded.firstOrNull()?.let(Stretches::span) else null
             _state.update { it.copy(loading = false, lines = lines, frame = frame, span = span) }
+            // A saved segment opens with its two points set.
+            val saved = savedId?.let { id -> container.db.roadSegments().all().firstOrNull { it.id == id } }
+            if (saved != null) {
+                _state.update { it.copy(a = saved.aLat to saved.aLon, b = saved.bLat to saved.bLon, savedId = saved.id) }
+                search()
+            }
         }
     }
 
@@ -76,7 +97,7 @@ class StretchViewModel(private val container: AppContainer, fromTrip: Long?, pri
         }
         val s = _state.value
         when {
-            s.a == null || s.b != null -> _state.update { it.copy(a = point, b = null, summary = null, message = null) }
+            s.a == null || s.b != null -> _state.update { it.copy(a = point, b = null, summary = null, message = null, others = null, savedId = null) }
             Geo.distance(s.a.first, s.a.second, point.first, point.second) < Stretches.MIN_GAP_M ->
                 _state.update { it.copy(message = R.string.stretch_too_close) }
             else -> {
@@ -95,19 +116,57 @@ class StretchViewModel(private val container: AppContainer, fromTrip: Long?, pri
         _state.update {
             it.copy(
                 a = pass.lat.first() to pass.lon.first(), b = pass.lat.last() to pass.lon.last(),
-                summary = summary, searching = false, message = null,
+                summary = summary, searching = false, message = null, savedId = null,
             )
         }
+        compareAll()
     }
 
     fun swap() {
         val s = _state.value
         if (s.a == null || s.b == null) return
-        _state.update { it.copy(a = s.b, b = s.a, summary = null) }
+        _state.update { it.copy(a = s.b, b = s.a, summary = null, others = null, savedId = null) }
         search()
     }
 
-    fun clear() = _state.update { it.copy(a = null, b = null, summary = null, message = null, searching = false) }
+    fun clear() = _state.update { it.copy(a = null, b = null, summary = null, message = null, searching = false, others = null, savedId = null) }
+
+    /** Saves these two points as a segment, to follow it from Insights. */
+    fun save(name: String) {
+        val s = _state.value
+        val a = s.a ?: return
+        val b = s.b ?: return
+        viewModelScope.launch {
+            val id = container.db.roadSegments().upsert(RoadSegmentEntity(name = name.trim(), aLat = a.first, aLon = a.second, bLat = b.first, bLon = b.second, createdAt = System.currentTimeMillis()))
+            _state.update { if (it.a == a && it.b == b) it.copy(savedId = id) else it }
+        }
+    }
+
+    fun unsave() {
+        val id = _state.value.savedId ?: return
+        viewModelScope.launch {
+            container.db.roadSegments().delete(id)
+            _state.update { if (it.savedId == id) it.copy(savedId = null) else it }
+        }
+    }
+
+    /** A segment of one trip: find every drive through the same points, a moment after they stop changing. */
+    private fun compareAll() {
+        if (!onlyTrip) return
+        othersJob?.cancel()
+        val s = _state.value
+        val a = s.a ?: return
+        val b = s.b ?: return
+        _state.update { it.copy(othersSearching = true) }
+        othersJob = viewModelScope.launch(Dispatchers.Default) {
+            delay(400)
+            // This drive always counts, even where it set off from the very first point.
+            val found = Stretches.find(a.first, a.second, b.first, b.second, allTracks)
+            val own = s.summary?.passes?.singleOrNull()
+            val summary = Stretches.summarize(if (own != null && found.none { it.tripId == own.tripId }) found + own else found)
+            _state.update { if (it.a == a && it.b == b) it.copy(others = summary, othersSearching = false) else it }
+        }
+    }
 
     private fun search() {
         val s = _state.value
@@ -127,6 +186,7 @@ class StretchViewModel(private val container: AppContainer, fromTrip: Long?, pri
                 else if (reversed && summary != null) it.copy(a = b, b = a, summary = summary, searching = false, window = windowFor(summary, it.span))
                 else it.copy(summary = summary, searching = false, window = windowFor(summary, it.span))
             }
+            compareAll()
         }
     }
 

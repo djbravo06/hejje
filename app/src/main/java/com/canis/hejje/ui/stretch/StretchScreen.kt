@@ -1,5 +1,19 @@
 package com.canis.hejje.ui.stretch
 
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.Arrangement
+import com.canis.hejje.ui.components.HejjeIcons
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -67,14 +81,16 @@ import java.util.Locale
  * Pick two points on roads you drove and compare every drive between them. With [partOfTrip],
  * the points are picked on the trip [fromTrip] alone, to see the stats of that part of it.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StretchScreen(
     fromTrip: Long?,
     onBack: () -> Unit,
     onSection: (tripId: Long, from: Long, to: Long) -> Unit,
     partOfTrip: Boolean = false,
+    savedId: Long? = null,
 ) {
-    val vm = hejjeViewModel(key = "stretch-$fromTrip-$partOfTrip") { StretchViewModel(it, fromTrip, onlyTrip = partOfTrip) }
+    val vm = hejjeViewModel(key = "stretch-$fromTrip-$partOfTrip-$savedId") { StretchViewModel(it, fromTrip, onlyTrip = partOfTrip, savedId = savedId) }
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by LocalContainer.current.settings.data.collectAsStateWithLifecycle()
     val f = rememberFormatter(settings.miles)
@@ -86,8 +102,20 @@ fun StretchScreen(
     val shown = summary?.let { s -> s.passes.firstOrNull { it.tripId == state.fromTrip } ?: s.passes.first() }
     val stretchLine = remember(shown) { shown?.let { MapRoute(it.lat, it.lon, FloatArray(it.lat.size)) } }
 
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var naming by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        HejjeTopBar(stringResource(if (partOfTrip) R.string.part_title else R.string.stretch_title), onBack = onBack)
+        HejjeTopBar(stringResource(R.string.segment_title), onBack = onBack) {
+            if (state.a != null && state.b != null && summary != null) {
+                val saved = state.savedId != null
+                IconButton(onClick = { haptics.tick(); if (saved) vm.unsave() else naming = true }) {
+                    Icon(
+                        HejjeIcons.Star, stringResource(if (saved) R.string.segment_unsave else R.string.segment_save),
+                        tint = if (saved) LocalPalette.current.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         Box(Modifier.fillMaxWidth().height(mapHeight).clipToBounds()) {
             StretchMap(
                 lines = state.lines, frame = state.frame, a = state.a, b = state.b, stretch = stretchLine,
@@ -120,7 +148,45 @@ fun StretchScreen(
                         }
                     }
                 }
-                partOfTrip && summary.passes.size == 1 -> item(key = "part") {
+                partOfTrip && summary.passes.size == 1 -> {
+                  item(key = "tabs") {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                        val all = state.others?.passes?.size
+                        listOf(stringResource(R.string.segment_this_drive), if (all != null) stringResource(R.string.segment_all_drives_n, all) else stringResource(R.string.segment_all_drives))
+                            .forEachIndexed { i, label ->
+                                SegmentedButton(
+                                    selected = tab == i, onClick = { haptics.tick(); tab = i }, shape = SegmentedButtonDefaults.itemShape(i, 2), icon = {},
+                                    colors = SegmentedButtonDefaults.colors(
+                                        activeContainerColor = MaterialTheme.colorScheme.primaryContainer, activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    ),
+                                ) { Text(label, maxLines = 1) }
+                            }
+                    }
+                  }
+                  val others = state.others
+                  if (tab == 1) {
+                    when {
+                        others == null && state.othersSearching -> item(key = "others-searching") {
+                            Box(Modifier.fillMaxWidth().padding(top = 32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        }
+                        others == null -> item(key = "others-none") {
+                            Text(stringResource(R.string.stretch_none), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 20.dp))
+                        }
+                        else -> {
+                            item(key = "others-summary") { SummaryCard(others, f) }
+                            if (others.passes.size >= 3) {
+                                item(key = "others-chart") {
+                                    SectionTitle(stringResource(R.string.stretch_by_time))
+                                    TimeOfDayChart(others.passes, state.fromTrip, f)
+                                }
+                            }
+                            item(key = "others-each") { SectionTitle(stringResource(R.string.stretch_each)) }
+                            items(others.passes, key = { "o-${it.tripId}-${it.start}" }) { p ->
+                                PassRow(p, f, thisTrip = p.tripId == state.fromTrip, others) { onSection(p.tripId, p.start, p.end) }
+                            }
+                        }
+                    }
+                  } else item(key = "part") {
                     val p = summary.passes.single()
                     Column(Modifier.padding(top = 20.dp)) {
                         Text(f.distance(p.distanceM) + " · " + f.duration(p.durationMs), style = MaterialTheme.typography.titleLarge)
@@ -128,6 +194,18 @@ fun StretchScreen(
                             f.time(p.start) + " – " + f.time(p.end), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        // Against the usual time through here, once there are a few drives to compare.
+                        others?.takeIf { it.passes.size >= 3 }?.let { o ->
+                            val diff = p.durationMs - o.typicalMs
+                            Text(
+                                when {
+                                    kotlin.math.abs(diff) < 30_000 -> stringResource(R.string.segment_usual_time)
+                                    diff < 0 -> stringResource(R.string.segment_faster, f.duration(-diff))
+                                    else -> stringResource(R.string.segment_slower, f.duration(diff))
+                                },
+                                style = MaterialTheme.typography.bodyMedium, color = LocalPalette.current.accentText, modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
                         (state.window ?: state.span)?.let { (t0, t1) ->
                             // Fine-tune: drag either end; the flags, the line and the figures follow.
                             val tune = stringResource(R.string.part_fine_tune)
@@ -146,6 +224,7 @@ fun StretchScreen(
                             Text(stringResource(R.string.part_show))
                         }
                     }
+                  }
                 }
                 partOfTrip -> {
                     // The trip went past these points more than once (e.g. there and back again).
@@ -170,6 +249,25 @@ fun StretchScreen(
                     item(key = "each") { SectionTitle(stringResource(R.string.stretch_each)) }
                     items(summary.passes, key = { "${it.tripId}-${it.start}" }) { p ->
                         PassRow(p, f, thisTrip = p.tripId == state.fromTrip, summary) { onSection(p.tripId, p.start, p.end) }
+                    }
+                }
+            }
+        }
+    }
+    if (naming) {
+        var name by remember { mutableStateOf("") }
+        val colors = MaterialTheme.colorScheme
+        ModalBottomSheet(onDismissRequest = { naming = false }, containerColor = colors.surfaceContainerLow) {
+            Column(Modifier.padding(horizontal = ScreenPadding).padding(bottom = 24.dp)) {
+                Text(stringResource(R.string.segment_save), style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    name, { name = it.take(40) }, singleLine = true, placeholder = { Text(stringResource(R.string.segment_name_hint)) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { naming = false }) { Text(stringResource(R.string.action_cancel), color = colors.onSurfaceVariant) }
+                    TextButton(enabled = name.isNotBlank(), onClick = { haptics.confirm(); vm.save(name); naming = false }) {
+                        Text(stringResource(R.string.action_save), color = LocalPalette.current.accentText)
                     }
                 }
             }

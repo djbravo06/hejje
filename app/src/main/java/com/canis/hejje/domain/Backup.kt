@@ -14,6 +14,8 @@ data class BackupFile(
     val tags: List<String> = emptyList(),
     val zones: List<BackupZone> = emptyList(),
     val trips: List<BackupTrip> = emptyList(),
+    /** Saved road segments (two points on a road), followed in Insights. */
+    val roadSegments: List<BackupRoadSegment> = emptyList(),
 ) {
     companion object {
         const val FORMAT = "hejje-backup"
@@ -52,3 +54,6 @@ val HejjeJson: Json = Json {
     encodeDefaults = true
     allowSpecialFloatingPointValues = true
 }
+
+@Serializable
+data class BackupRoadSegment(val name: String, val aLat: Double, val aLon: Double, val bLat: Double, val bLon: Double)

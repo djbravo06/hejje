@@ -206,6 +206,7 @@ object Routes {
     fun stretch(fromTrip: Long? = null) = if (fromTrip != null) "stretch?trip=$fromTrip" else "stretch"
     fun section(tripId: Long, from: Long, to: Long) = "section/$tripId/$from/$to"
     fun part(tripId: Long) = "part/$tripId"
+    fun segment(id: Long) = "segment/$id"
     fun replay(tripId: Long) = "replay/$tripId"
     val TOP = setOf(TRIPS, INSIGHTS, SETTINGS)
 }
@@ -350,15 +351,15 @@ private fun MainScaffold(container: AppContainer, openTripId: Long?, openReplay:
                         ScreenBackground { TripsScreen(onTrip = { nav.navigate(Routes.trip(it)) }, onParked = { nav.navigate(Routes.PARKED) }) }
                     }
                     composable(Routes.INSIGHTS) {
-                        ScreenBackground { InsightsScreen(onTrip = { nav.navigate(Routes.trip(it)) }, onStretch = { nav.navigate(Routes.stretch()) }) }
+                        ScreenBackground { InsightsScreen(onTrip = { nav.navigate(Routes.trip(it)) }, onNewSegment = { nav.navigate(Routes.stretch()) }, onSegment = { nav.navigate(Routes.segment(it)) }) }
                     }
                     composable(Routes.SETTINGS) { ScreenBackground { SettingsScreen(onOpen = { nav.navigate(it) }) } }
                     composable("trip/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { back ->
                         val id = back.arguments?.getLong("id") ?: -1L
                         ScreenBackground {
                             TripDetailScreen(
-                                id, onBack = { nav.popBackStack() }, onStretch = { nav.navigate(Routes.stretch(id)) },
-                                onPart = { nav.navigate(Routes.part(id)) }, onReplay = { nav.navigate(Routes.replay(id)) },
+                                id, onBack = { nav.popBackStack() },
+                                onSegment = { nav.navigate(Routes.part(id)) }, onReplay = { nav.navigate(Routes.replay(id)) },
                             )
                         }
                     }
@@ -372,6 +373,14 @@ private fun MainScaffold(container: AppContainer, openTripId: Long?, openReplay:
                         val from = back.arguments?.getLong("trip")?.takeIf { it > 0 }
                         ScreenBackground {
                             StretchScreen(from, onBack = { nav.popBackStack() }, onSection = { id, a, b -> nav.navigate(Routes.section(id, a, b)) })
+                        }
+                    }
+                    composable("segment/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { back ->
+                        ScreenBackground {
+                            StretchScreen(
+                                null, onBack = { nav.popBackStack() }, savedId = back.arguments?.getLong("id"),
+                                onSection = { id, a, b -> nav.navigate(Routes.section(id, a, b)) },
+                            )
                         }
                     }
                     composable("part/{trip}", arguments = listOf(navArgument("trip") { type = NavType.LongType })) { back ->
