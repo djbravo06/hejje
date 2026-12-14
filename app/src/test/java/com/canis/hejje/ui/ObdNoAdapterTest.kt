@@ -166,7 +166,7 @@ class ObdNoAdapterTest {
         rule.onAllNodesWithText("Drive").onFirst().performClick()
         await("Distance")
         shot("5-detail-top")
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Tags", substring = true, ignoreCase = true))
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Vs straight line"))
         shot("6-detail-bottom")
         println("OBD section on detail: " + rule.onAllNodesWithText("Engine").fetchSemanticsNodes().isNotEmpty())
 
