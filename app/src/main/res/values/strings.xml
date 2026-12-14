@@ -847,12 +847,4 @@
     <string name="pdf_col_event">Event</string>
     <string name="pdf_col_force">Force</string>
     <string name="pdf_col_speed">Speed</string>
-    <string name="ask_hint">Ask about your drives</string>
-    <string name="ask_clear">Clear question</string>
-    <string name="ask_close">Close answer</string>
-    <string name="ask_did_you_mean">Did you mean</string>
-    <string name="ask_try">Try</string>
-    <string name="ask_open_segment">Open segment</string>
-    <string name="ask_show_drives">Show drives (%1$d)</string>
-    <string name="ask_hide_drives">Hide drives</string>
 </resources>

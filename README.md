@@ -36,7 +36,6 @@
 **Insights**
 - Pick a week, month, year or all time and step back through earlier ones; every section follows it.
 - Overview with a comparison to last period, highlights, a driving calendar, when, how and where you drive.
-- **Ask:** type a question such as "best time from Home to Office", "how long did I spend on the Silk Board flyover today" or "summarise last week". Answers are worked out on the phone from your own trips, without AI; roads and places it doesn't know are looked up on OpenStreetMap by name.
 - **Segments:** pick two points on a road (from a trip or from Insights), see this drive's stats and compare every drive between them. Save the ones you drive often.
 
 **Stop reminders**

@@ -244,9 +244,6 @@ fun InsightsScreen(onTrip: (Long) -> Unit, onNewSegment: () -> Unit = {}, onSegm
         fun toggle(key: String) { haptics.tick(); open = if (open == key) null else key }
 
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item(key = "ask") {
-                com.canis.hejje.ui.ask.AskBox(f, state.trips, onTrip, onFound, Modifier.padding(bottom = 4.dp))
-            }
             item(key = "period") {
                 PeriodPicker(
                     kind, period, state.today, canGoBack,

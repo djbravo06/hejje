@@ -44,9 +44,7 @@ The app uses the internet for these things only:
 1. **Map tiles** from [OpenFreeMap](https://openfreemap.org), to draw maps. Like any web request,
    this tells the tile server your IP address and which map area is being shown.
 2. **Place names** from the [Nominatim](https://nominatim.org) service of OpenStreetMap, to name
-   where a trip started and ended. The app sends the coordinates of those points. When you ask
-   about a place or road Hejje doesn't know yet (Ask, on Insights), the app sends the name you typed
-   and the rough area your drives cover, to find it on the map; your trips are not sent. Both can be
+   where a trip started and ended. The app sends the coordinates of those points. This can be
    switched off in Settings ("Look up place names").
 3. **Replay videos**, only when you tap "Make replay video" on a trip. The video is made on your
    phone. To draw it, the app downloads map tiles of the route's area from OpenFreeMap and terrain
