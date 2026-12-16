@@ -33,7 +33,7 @@ class WidgetPictureTest {
         override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { WidgetContent(d) }
     }
 
-    private val parked = WidgetData("46.4", "km", "4 trips · 2 h 36 min on the road", "Parked at Home HSR · 10 h ago", null)
+    private val parked = WidgetData("46.4", "km", "4 trips · 2 h 36 min on the road", "4 trips · 2 h 36 min", "Parked at Home HSR · 10 h ago", null)
     private val driving = parked.copy(live = WidgetLive("12.8", "km", "24 min · 07:42", "Recording", "GPS"))
 
     private fun draw(name: String, d: WidgetData, w: Int, h: Int, night: Boolean) {
@@ -58,12 +58,15 @@ class WidgetPictureTest {
 
     @Test fun widget_parkedAndRecording_inBothThemes_atCommonSizes() {
         for (night in listOf(false, true)) {
-            draw("full", parked, 340, 200, night)
-            draw("short", parked, 340, 130, night)
+            // A 4×2 widget as one phone's launcher really gave it (157 dp), and a tighter one.
+            draw("full", parked, 340, 157, night)
+            draw("full-150", parked, 340, 150, night)
+            draw("tall", parked, 340, 200, night)
+            draw("short", parked, 340, 110, night)
             draw("small", parked, 170, 170, night)
-            draw("drive", driving, 340, 200, night)
+            draw("drive", driving, 340, 157, night)
             draw("drive-small", driving, 170, 170, night)
-            draw("drive-short", driving, 340, 130, night)
+            draw("drive-short", driving, 340, 110, night)
         }
     }
 }

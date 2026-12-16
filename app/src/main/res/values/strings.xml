@@ -150,6 +150,7 @@
     <string name="start_drive">Start drive</string>
     <string name="stop_drive">Stop drive</string>
     <string name="week_line">%1$s · %2$s on the road</string>
+    <string name="week_short">%1$s · %2$s</string>
     <string name="week_none">No drives yet this week</string>
     <string name="parked_at">Parked at %1$s · %2$s</string>
     <string name="parked_near">Parked near %1$s · %2$s</string>

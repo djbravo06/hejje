@@ -52,6 +52,8 @@ data class WidgetData(
     val value: String,
     val unit: String,
     val line: String,
+    /** The same, short enough to sit beside the figure: "4 trips · 2 h 36 min". */
+    val short: String,
     /** "Parked at Home HSR · 10 h ago", or null when the car's place isn't known. */
     val parked: String?,
     val live: WidgetLive?,
@@ -68,9 +70,10 @@ data class WidgetLive(val value: String, val unit: String, val line: String, val
 fun WidgetContent(d: WidgetData) {
     val size = LocalSize.current
     val compact = size.width < 220.dp
-    val roomy = size.height >= 185.dp
-    // Wide but short (4×1): the figures on the left, a round button on the right.
-    val low = !compact && size.height < 150.dp
+    // Launchers may report more height than they give (a 4×2 widget can be about 150 dp tall),
+    // so the full card is built to fit that; below it, the figures sit beside a round button.
+    val roomy = size.height >= 140.dp
+    val low = !compact && size.height < 125.dp
     val open = actionStartActivity(Intent(LocalContext.current, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     val live = d.live
     when {
@@ -96,7 +99,7 @@ private fun Parked(d: WidgetData, compact: Boolean, roomy: Boolean, open: Action
     val start = actionStartActivity(Intent(context, WidgetStartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     Column(
         GlanceModifier.fillMaxSize().background(ImageProvider(R.drawable.widget_card)).cornerRadius(28.dp).clickable(open)
-            .padding(horizontal = if (compact) 14.dp else 20.dp, vertical = if (compact) 12.dp else 14.dp),
+            .padding(horizontal = if (compact) 14.dp else 20.dp, vertical = 10.dp),
     ) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -105,15 +108,23 @@ private fun Parked(d: WidgetData, compact: Boolean, roomy: Boolean, open: Action
             )
             if (!compact) Wordmark(context.getColor(R.color.widget_text))
         }
-        Figure(d.value, d.unit, text, if (compact) 30 else 34)
-        if (!compact) Text(d.line, style = TextStyle(color = muted, fontSize = 13.sp), maxLines = 1)
+        if (compact) {
+            Figure(d.value, d.unit, text, 30)
+        } else {
+            // The week's trips and time beside the figure, so the card fits a 4×2 widget.
+            Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                Figure(d.value, d.unit, text, 28)
+                Spacer(GlanceModifier.defaultWeight())
+                Text(d.short, GlanceModifier.padding(start = 12.dp, bottom = 6.dp), style = TextStyle(color = muted, fontSize = 13.sp), maxLines = 1)
+            }
+        }
         if (roomy && !compact && d.parked != null) {
             val parked = actionStartActivity(
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra(MainActivity.EXTRA_OPEN_PARKED, true),
             )
-            Row(GlanceModifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp).clickable(parked), verticalAlignment = Alignment.CenterVertically) {
-                Box(GlanceModifier.size(22.dp).background(ImageProvider(R.drawable.widget_badge)), contentAlignment = Alignment.Center) {
+            Row(GlanceModifier.fillMaxWidth().padding(bottom = 6.dp).clickable(parked), verticalAlignment = Alignment.CenterVertically) {
+                Box(GlanceModifier.size(20.dp).background(ImageProvider(R.drawable.widget_badge)), contentAlignment = Alignment.Center) {
                     Text("P", style = TextStyle(color = white, fontSize = 12.sp, fontWeight = FontWeight.Bold))
                 }
                 Text(d.parked, GlanceModifier.defaultWeight().padding(start = 10.dp, end = 6.dp), style = TextStyle(color = text, fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
@@ -137,14 +148,14 @@ private fun Recording(live: WidgetLive, compact: Boolean, open: Action) {
     val stop = actionRunCallback<StopDriveAction>()
     Column(
         GlanceModifier.fillMaxSize().background(ImageProvider(R.drawable.widget_drive)).cornerRadius(28.dp).clickable(open)
-            .padding(horizontal = if (compact) 14.dp else 20.dp, vertical = if (compact) 12.dp else 14.dp),
+            .padding(horizontal = if (compact) 14.dp else 20.dp, vertical = 10.dp),
     ) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Image(ImageProvider(R.drawable.widget_dot), null, GlanceModifier.size(8.dp))
             Text(live.status, GlanceModifier.defaultWeight().padding(start = 8.dp), style = TextStyle(color = driveText, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1)
             if (!compact && live.signal != null) Text(live.signal, style = TextStyle(color = driveMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
         }
-        Figure(live.value, live.unit, driveText, if (compact) 30 else 34)
+        Figure(live.value, live.unit, driveText, 30)
         Text(live.line, style = TextStyle(color = driveMuted, fontSize = 13.sp), maxLines = 1)
         Spacer(GlanceModifier.defaultWeight())
         if (compact) {
@@ -192,7 +203,7 @@ private fun Low(d: WidgetData, open: Action) {
 /** "46.4 km": the number large, the unit smaller on the same baseline. */
 @Composable
 private fun Figure(value: String, unit: String, color: ColorProvider, size: Int) {
-    Row(GlanceModifier.padding(top = 2.dp), verticalAlignment = Alignment.Bottom) {
+    Row(verticalAlignment = Alignment.Bottom) {
         Text(value, style = TextStyle(color = color, fontSize = size.sp, fontWeight = FontWeight.Bold), maxLines = 1)
         Text(" $unit", GlanceModifier.padding(bottom = (size / 8).dp), style = TextStyle(color = color, fontSize = 16.sp, fontWeight = FontWeight.Medium), maxLines = 1)
     }
@@ -201,7 +212,7 @@ private fun Figure(value: String, unit: String, color: ColorProvider, size: Int)
 @Composable
 private fun WideButton(back: Int, icon: Int, label: String, color: ColorProvider, action: Action) {
     Row(
-        GlanceModifier.fillMaxWidth().height(46.dp).background(ImageProvider(back)).cornerRadius(26.dp).clickable(action),
+        GlanceModifier.fillMaxWidth().height(40.dp).background(ImageProvider(back)).cornerRadius(26.dp).clickable(action),
         verticalAlignment = Alignment.CenterVertically, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Image(ImageProvider(icon), null, GlanceModifier.size(18.dp), colorFilter = ColorFilter.tint(color))

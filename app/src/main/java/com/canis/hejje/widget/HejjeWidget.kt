@@ -105,7 +105,10 @@ class HejjeWidget : GlanceAppWidget() {
                     },
                 )
             }
-            return WidgetData(f.distanceValue(week.sumOf { it.trip.distanceM }), f.distanceUnit, line, parked, live)
+            val short = if (week.isEmpty()) "" else context.getString(
+                R.string.week_short, context.resources.getQuantityString(R.plurals.trip_count, week.size, week.size), f.duration(week.sumOf { it.trip.movingMs }),
+            )
+            return WidgetData(f.distanceValue(week.sumOf { it.trip.distanceM }), f.distanceUnit, line, short, parked, live)
         }
     }
 }
