@@ -29,7 +29,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WidgetPictureTest {
     private class Preview(val d: WidgetData) : GlanceAppWidget() {
-        override val sizeMode = SizeMode.Exact
+        override val sizeMode = SizeMode.Exact // draws each layout at a real size
         override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { WidgetContent(d) }
     }
 
@@ -58,15 +58,14 @@ class WidgetPictureTest {
 
     @Test fun widget_parkedAndRecording_inBothThemes_atCommonSizes() {
         for (night in listOf(false, true)) {
-            // A 4×2 widget as one phone's launcher really gave it (157 dp), and a tighter one.
-            draw("full", parked, 340, 157, night)
-            draw("full-150", parked, 340, 150, night)
-            draw("tall", parked, 340, 200, night)
-            draw("short", parked, 340, 110, night)
+            // 4×2 as one phone's launcher really gave it (157 dp), 4×3, 4×1 and 2×2.
+            draw("wide", parked, 340, 157, night)
+            draw("card", parked, 340, 230, night)
+            draw("low", parked, 340, 110, night)
             draw("small", parked, 170, 170, night)
-            draw("drive", driving, 340, 157, night)
+            draw("drive-wide", driving, 340, 157, night)
+            draw("drive-card", driving, 340, 230, night)
             draw("drive-small", driving, 170, 170, night)
-            draw("drive-short", driving, 340, 110, night)
         }
     }
 }

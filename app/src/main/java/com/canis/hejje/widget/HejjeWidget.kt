@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit
  * Stop drive while recording. Follows light/dark mode.
  */
 class HejjeWidget : GlanceAppWidget() {
-    override val sizeMode = SizeMode.Exact
+    override val sizeMode = SizeMode.Responsive(WidgetSizes.all)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = (context.applicationContext as HejjeApp).container
