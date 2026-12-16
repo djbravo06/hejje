@@ -67,6 +67,8 @@ class MainActivity : ComponentActivity() {
     private fun handle(intent: Intent?) {
         val id = intent?.getLongExtra(Notifier.EXTRA_TRIP_ID, -1L) ?: -1L
         if (id > 0) { openReplay = intent?.getBooleanExtra(Notifier.EXTRA_OPEN_REPLAY, false) == true; openTripId = id }
+        // The widget's Parked line.
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PARKED, false) == true) { intent.removeExtra(EXTRA_OPEN_PARKED); openTripId = OPEN_PARKED }
         // From the Quick Settings tile, when Android did not let it start the recording itself.
         if (intent?.getBooleanExtra(EXTRA_START_RECORDING, false) == true) {
             intent.removeExtra(EXTRA_START_RECORDING)
@@ -77,5 +79,9 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_START_RECORDING = "start_recording"
+        const val EXTRA_OPEN_PARKED = "open_parked"
+
+        /** Stands for "open the parked car" where a trip id is expected. */
+        const val OPEN_PARKED = -2L
     }
 }

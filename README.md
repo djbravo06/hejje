@@ -66,7 +66,7 @@
 - Switch apps while it's being made and it carries on in a small floating window, then saves itself to your gallery. Private places are cut out, as in share cards.
 
 **Home-screen widget**
-- This week's kilometres on a little odometer, right on your home screen.
+- The Trips tab's week card on your home screen: this week's distance, where you parked, and **Start drive**. While recording it turns dark with the drive's distance and time and **Stop drive**. Smaller sizes keep the figure and a round button.
 
 <p align="center">
   <img src="docs/store/phone-4.png" alt="Trip timeline" width="30%">

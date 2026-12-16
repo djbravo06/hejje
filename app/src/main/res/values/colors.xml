@@ -4,4 +4,12 @@
     <color name="icon_background">#1A1C1F</color>
     <color name="window_background">#FAF8F6</color>
     <color name="splash_background">#FAF8F6</color>
+    <!-- Home screen widget: the same card as on the Trips tab. -->
+    <color name="widget_card">#FFFDFC</color>
+    <color name="widget_card_edge">#14000000</color>
+    <color name="widget_text">#1E1C1A</color>
+    <!-- While recording the widget is dark in both themes, like the app's drive card. -->
+    <color name="widget_drive">#16191B</color>
+    <color name="widget_drive_edge">#14FFFFFF</color>
+    <color name="widget_drive_accent">#FF7A33</color>
 </resources>

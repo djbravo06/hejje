@@ -17,6 +17,8 @@ class HejjeApp : Application() {
         container.scope.launch { container.upgradeStats() }
         container.scheduleWork()
         // Back up to GitHub after each saved, edited or deleted trip, when that is set up.
+        // Keeps the home screen widget's drive card current.
+        container.scope.launch { com.canis.hejje.widget.HejjeWidget.follow(this@HejjeApp, container.controller.live) }
         container.github.watch(container.scope, container.trips.trips, container.db.roadSegments().observe())
     }
 }

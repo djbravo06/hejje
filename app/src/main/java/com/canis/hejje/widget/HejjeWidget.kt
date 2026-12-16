@@ -1,48 +1,23 @@
 package com.canis.hejje.widget
 
 import android.appwidget.AppWidgetManager
+import com.canis.hejje.data.toPlace
+import androidx.compose.runtime.getValue
 import android.content.ComponentName
 import android.content.Context
-import android.content.res.Configuration
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
-import androidx.glance.GlanceModifier
-import androidx.glance.Image
-import androidx.glance.ImageProvider
-import androidx.glance.LocalContext
-import androidx.glance.LocalSize
-import androidx.glance.action.actionStartActivity
-import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
-import androidx.glance.background
-import androidx.glance.color.ColorProvider
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Column
-import androidx.glance.layout.ContentScale
-import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxSize
-import androidx.glance.layout.height
-import androidx.glance.layout.padding
-import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.canis.hejje.HejjeApp
-import com.canis.hejje.MainActivity
 import com.canis.hejje.R
 import com.canis.hejje.domain.Insights
 import com.canis.hejje.ui.formatter
@@ -50,9 +25,11 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
-import kotlin.math.floor
 
-/** Home-screen widget: the Trips-tab dashboard (this week on the odometer, trips, parked car). Follows light/dark mode. */
+/**
+ * Home-screen widget: the Trips tab's week card with Start drive, and the dark drive card with
+ * Stop drive while recording. Follows light/dark mode.
+ */
 class HejjeWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
@@ -60,30 +37,10 @@ class HejjeWidget : GlanceAppWidget() {
         val container = (context.applicationContext as HejjeApp).container
         provideContent {
             val trips by container.trips.trips.collectAsState(initial = emptyList())
-            val live by container.controller.live.collectAsState()
             val settings by container.settings.data.collectAsState()
-            val f = context.formatter(settings.miles)
-            val zone = ZoneId.systemDefault()
-            val monday = Insights.weekStart(LocalDate.now(zone))
-            val week = trips.filter { Insights.dayOf(it.trip.startTime, zone) >= monday }
-            val size = LocalSize.current
-            val night = (LocalContext.current.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            // This week so far, including a drive being recorded, in completed tenths as an odometer reads.
-            val km = week.sumOf { it.trip.distanceM } + (live?.distanceM ?: 0.0)
-            val value = (floor((km / if (f.miles) 1609.344 else 1000.0) * 10).coerceIn(0.0, 99_999.0) / 10).toFloat()
-            val parked = if (settings.parkedLat != null && settings.parkedLon != null) f.relative(settings.parkedAt, System.currentTimeMillis(), zone) else null
-            val (wPx, hPx) = DashboardBitmap.pixels(context, size.width.value, size.height.value)
-            val bitmap = DashboardBitmap.draw(
-                context, wPx, hPx, night, value, (if (f.miles) f.labels.mi else f.labels.km).uppercase(),
-                context.getString(R.string.this_week).uppercase(), context.getString(R.string.cluster_trip), week.size, parked,
-            )
-            Image(
-                ImageProvider(bitmap),
-                contentDescription = context.getString(R.string.this_week) + ": " + f.distance(km) + ", " +
-                    context.resources.getQuantityString(R.plurals.trip_count, week.size, week.size),
-                contentScale = ContentScale.FillBounds,
-                modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity<MainActivity>()),
-            )
+            val zones by container.db.zones().observe().collectAsState(initial = emptyList())
+            // The drive is read, not followed: the widget is redrawn about every 30 s while recording.
+            WidgetContent(data(context, container, trips, settings, zones.map { it.toPlace() }))
         }
     }
 
@@ -92,6 +49,73 @@ class HejjeWidget : GlanceAppWidget() {
             val container = (context.applicationContext as HejjeApp).container
             container.scope.launch { runCatching { HejjeWidget().updateAll(context) } }
         }
+
+        /** Redraws the widget when a drive starts or stops, and about every 30 s during one. */
+        suspend fun follow(context: Context, live: kotlinx.coroutines.flow.StateFlow<com.canis.hejje.recording.LiveState?>) {
+            var was = false
+            var last = 0L
+            live.collect { l ->
+                val now = System.currentTimeMillis()
+                if ((l != null) != was || (l != null && now - last >= 30_000)) {
+                    was = l != null
+                    last = now
+                    runCatching { HejjeWidget().updateAll(context) }
+                }
+            }
+        }
+
+        internal fun data(
+            context: Context,
+            container: com.canis.hejje.AppContainer,
+            trips: List<com.canis.hejje.data.db.TripWithTags>,
+            settings: com.canis.hejje.data.SettingsData,
+            places: List<com.canis.hejje.domain.NamedPlace>,
+            now: Long = System.currentTimeMillis(),
+        ): WidgetData {
+            val f = context.formatter(settings.miles)
+            val zone = ZoneId.systemDefault()
+            val monday = Insights.weekStart(LocalDate.now(zone))
+            val week = trips.filter { Insights.dayOf(it.trip.startTime, zone) >= monday }
+            val line = if (week.isEmpty()) context.getString(R.string.week_none) else context.getString(
+                R.string.week_line, context.resources.getQuantityString(R.plurals.trip_count, week.size, week.size), f.duration(week.sumOf { it.trip.movingMs }),
+            )
+            val lat = settings.parkedLat
+            val lon = settings.parkedLon
+            val parked = if (lat != null && lon != null) {
+                val ago = f.relative(settings.parkedAt, now, zone)
+                val mine = com.canis.hejje.domain.Places.placeAt(lat, lon, places)?.name
+                val near = com.canis.hejje.ui.trips.parkedPlace(trips.maxByOrNull { it.trip.endTime }?.trip, settings)
+                when {
+                    mine != null -> context.getString(R.string.parked_at, mine, ago)
+                    near != null -> context.getString(R.string.parked_near, near, ago)
+                    else -> context.getString(R.string.parked_only, ago)
+                }
+            } else null
+            val live = container.controller.live.value?.let { l ->
+                val obd = container.obd.live.value
+                val car = obd.status == com.canis.hejje.obd.ObdStatus.LIVE && obd.sample != null
+                WidgetLive(
+                    f.distanceValue(l.distanceM), f.distanceUnit,
+                    f.duration(now - l.startedAt) + " · " + f.time(l.startedAt, zone),
+                    context.getString(if (l.hasFix) R.string.drive_recording else R.string.notif_waiting_gps),
+                    when {
+                        car -> context.getString(R.string.drive_signal_car)
+                        l.hasFix -> context.getString(R.string.drive_signal_gps)
+                        else -> null
+                    },
+                )
+            }
+            return WidgetData(f.distanceValue(week.sumOf { it.trip.distanceM }), f.distanceUnit, line, parked, live)
+        }
+    }
+}
+
+/** Stop drive on the widget. */
+class StopDriveAction : androidx.glance.appwidget.action.ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: androidx.glance.action.ActionParameters) {
+        val container = (context.applicationContext as HejjeApp).container
+        container.controller.manualStop()
+        runCatching { HejjeWidget().updateAll(context) }
     }
 }
 

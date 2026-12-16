@@ -126,6 +126,14 @@
         </receiver>
 
         <activity
+            android:name=".widget.WidgetStartActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Hejje.Transparent" />
+
+        <activity
             android:name=".recording.LocationPromptActivity"
             android:excludeFromRecents="true"
             android:exported="false"

@@ -144,7 +144,6 @@
     <string name="trips_need_location">Location permission is needed to record a drive.</string>
     <string name="parked_title">Parked car</string>
     <string name="parked_near_place">Near %1$s</string>
-    <string name="cluster_trip">TRIP</string>
     <string name="cluster_odometer_description">This week, %1$s</string>
     <string name="cluster_trip_description">This trip, %1$s</string>
     <string name="cluster_next_stop">Next stop</string>
@@ -604,7 +603,7 @@
 
     <!-- Widget -->
     <string name="widget_label" tools:ignore="UnusedResources">Hejje: this week</string>
-    <string name="widget_description">This week’s distance and your last trip</string>
+    <string name="widget_description">This week’s distance, where you parked, and Start or Stop drive</string>
 
     <!-- Replay video -->
     <string name="replay_menu">Make replay video</string>

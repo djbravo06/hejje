@@ -313,7 +313,10 @@ private fun MainScaffold(container: AppContainer, openTripId: Long?, openReplay:
     val recording by recordingFlow.collectAsStateWithLifecycle(initialValue = false)
 
     LaunchedEffect(openTripId) {
-        if (openTripId != null) {
+        if (openTripId == com.canis.hejje.MainActivity.OPEN_PARKED) {
+            nav.navigate(Routes.PARKED) { launchSingleTop = true }
+            onTripOpened()
+        } else if (openTripId != null) {
             nav.navigate(Routes.trip(openTripId)) { launchSingleTop = true }
             if (openReplay) nav.navigate(Routes.replay(openTripId)) { launchSingleTop = true }
             onTripOpened()
