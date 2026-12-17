@@ -40,7 +40,7 @@ class ObdSectionsTest {
     @Test fun timeByRpm_showsEachBand() {
         show(stats(.8f, FloatArray(40) { 2f }).copy(rpmBandsMs = longArrayOf(60_000, 600_000, 240_000, 30_000, 0)))
         rule.onNodeWithText("Time by RPM").assertExists()
-        rule.onNodeWithText("1,000–2,000 rpm").assertExists()
+        rule.onNodeWithText("1,400–2,800 rpm").assertExists()
         rule.onNodeWithText("10 min").assertExists()
     }
 

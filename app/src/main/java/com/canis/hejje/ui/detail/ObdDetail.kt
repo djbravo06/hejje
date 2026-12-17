@@ -54,7 +54,7 @@ internal fun ObdSections(s: ObdStats, f: Formatter) {
         }
         s.rpmBandsMs?.takeIf { it.sum() > 0 }?.let { bands ->
             SectionTitle(stringResource(R.string.insights_rpm_bands))
-            BandBars(bands.toList(), f, label = ObdFormat::rpmBand)
+            BandBars(bands.toList(), f, label = { ObdFormat.rpmBand(it, s.rpmEdges) })
         }
         // Trips stored before readings were checked: say what was left out.
         if (s.rpmLeftOut > 0) {

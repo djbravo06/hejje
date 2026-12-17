@@ -54,6 +54,8 @@ data class CarSetup(
 ) {
     val fuelScale: FuelScale get() = FuelScale.of(fuelGreen, fuelRed)
     val rpmLimit: Float get() = RpmLimit.of(maxRpm, twoWheeler)
+    /** The highest RPM the RPM bands and the rev bar are measured against. */
+    val rpmTop: Float get() = RpmLimit.top(maxRpm, twoWheeler)
 
     companion object {
         /** A motorbike's engine size until one is set, cc. */

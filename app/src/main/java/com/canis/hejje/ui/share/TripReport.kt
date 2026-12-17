@@ -285,7 +285,7 @@ object TripReport {
                     str(R.string.obd_battery) to (if (o.voltStart == null || o.voltEnd == null) "–" else "%.1f → %.1f V".format(o.voltStart, o.voltEnd)),
                 ),
             )
-            o.rpmBandsMs?.takeIf { it.sum() > 0 }?.let { out += bands(str(R.string.insights_rpm_bands), it.toList(), f, ObdFormat::rpmBand) }
+            o.rpmBandsMs?.takeIf { it.sum() > 0 }?.let { out += bands(str(R.string.insights_rpm_bands), it.toList(), f) { i -> ObdFormat.rpmBand(i, o.rpmEdges) } }
         }
 
         // Route.

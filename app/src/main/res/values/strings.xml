@@ -300,6 +300,7 @@
     <string name="detail_elevation_chart_description">Elevation over the trip, from %1$s to %2$s</string>
     <string name="detail_speed_bands">Time by speed</string>
     <string name="insights_rpm_bands">Time by RPM</string>
+    <string name="insights_rpm_bands_share">Time by RPM · share of each vehicle\'s highest RPM</string>
     <string name="detail_style">Driving style</string>
     <string name="detail_elevation">Elevation</string>
     <string name="detail_no_elevation">No altitude was recorded for this trip.</string>

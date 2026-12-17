@@ -150,7 +150,7 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
                 val stats = if (segments.isEmpty()) null else StatsCalculator.compute(segments, vehicle)
                 Loaded(
                     segments, stats, ChartSeries.of(segments), previous, next, if (stats == null) emptyList() else Timeline.of(segments, stats.stops),
-                    com.canis.hejje.obd.ObdStats.compute(segments, car.rpmLimit),
+                    com.canis.hejje.obd.ObdStats.compute(segments, car.rpmLimit, car.rpmTop),
                     segments.map { s -> s.data.obd?.takeIf { it.hasFuel }?.economyAround(s.data.profile) },
                     segments.flatMap { it.data.profile.alt.asList() }.toFloatArray(),
                     fuelScale,

@@ -103,7 +103,7 @@ internal fun engineAlert(obd: ObdLive): EngineAlert? {
 
 /** Revs as a share of the bar: the vehicle's highest RPM when set, else a typical 7,000 (a bike's 11,000). */
 internal fun rpmShare(rpm: Float, maxRpm: Int, twoWheeler: Boolean = false): Float =
-    if (rpm.isNaN()) 0f else (rpm / (if (maxRpm > 0) maxRpm.toFloat() else if (twoWheeler) 11_000f else 7_000f)).coerceIn(0f, 1f)
+    if (rpm.isNaN()) 0f else (rpm / com.canis.hejje.obd.RpmLimit.top(maxRpm, twoWheeler)).coerceIn(0f, 1f)
 
 /** Parked: this week's distance in words and one figure, where the car is, and a labelled Start. */
 @Composable

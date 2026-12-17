@@ -4,6 +4,7 @@ import com.canis.hejje.domain.Profile
 import com.canis.hejje.domain.Segment
 import kotlinx.serialization.Serializable
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /** What the car burns. [unit] is what fuel amounts are counted in. */
 enum class FuelType(val afr: Float, val gramsPerUnit: Float, val unit: String) {
@@ -189,6 +190,14 @@ object RpmLimit {
 
     fun of(maxRpm: Int, twoWheeler: Boolean = false): Float =
         if (maxRpm > 0) maxRpm * SPARE else if (twoWheeler) BIKE_UNSET else UNSET
+
+    /** A typical highest RPM, used while the vehicle's own is not set: a car's and a bike's. */
+    const val TYPICAL_TOP = 7_000f
+    const val BIKE_TYPICAL_TOP = 11_000f
+
+    /** The highest RPM the bands and the rev bar are measured against. */
+    fun top(maxRpm: Int, twoWheeler: Boolean = false): Float =
+        if (maxRpm > 0) maxRpm.toFloat() else if (twoWheeler) BIKE_TYPICAL_TOP else TYPICAL_TOP
 }
 
 /** A trip's car figures, from all its segments' OBD tracks. Null fields: not known. */
@@ -217,29 +226,37 @@ data class ObdStats(
     val rpmLimit: Float = RpmLimit.UNSET,
     /** Fuel used per hour in each profile window over the whole trip (NaN where unknown), for the chart. */
     val fuelSeries: FloatArray = FloatArray(0),
-    /** Time in each RPM band ([RPM_BANDS]); null without RPM readings. */
+    /** Time in each RPM band (edges [rpmEdges]); null without RPM readings. */
     val rpmBandsMs: LongArray? = null,
+    val rpmEdges: IntArray = rpmEdges(RpmLimit.TYPICAL_TOP),
 ) {
     companion object {
         /** Warm: the coolant at which the engine counts as warmed up. */
         const val WARM_C = 70f
 
-        /** Upper limits of the RPM bands; the last band is everything above. */
-        val RPM_BANDS = intArrayOf(1000, 2000, 3000, 4000)
+        /** How many RPM bands: each a fifth of the vehicle's highest RPM. */
+        const val RPM_BAND_COUNT = 5
+
+        /**
+         * Upper limits of the RPM bands for a vehicle whose highest RPM is [top]: a fifth of it
+         * each, rounded to 100 rpm; the last band is everything above.
+         */
+        fun rpmEdges(top: Float): IntArray =
+            IntArray(RPM_BAND_COUNT - 1) { i -> (top * (i + 1) / RPM_BAND_COUNT / 100f).roundToInt() * 100 }
 
         /**
          * Time with OBD readings in each RPM band, by each window's mean RPM with the engine on (windows
          * with an RPM above [rpmLimit] left out, as in [compute]); null when [segments] have no RPM data.
          */
-        fun rpmBands(segments: List<Segment>, rpmLimit: Float = RpmLimit.UNSET): LongArray? {
-            val out = LongArray(RPM_BANDS.size + 1)
+        fun rpmBands(segments: List<Segment>, rpmLimit: Float = RpmLimit.UNSET, edges: IntArray = rpmEdges(RpmLimit.TYPICAL_TOP)): LongArray? {
+            val out = LongArray(edges.size + 1)
             var any = false
             for (s in segments) {
                 val t = s.data.obd?.takeIf { it.size == s.data.profile.size } ?: continue
                 for (i in 0 until t.size) {
                     val r = t.rpm[i]
                     if (r.isNaN() || r < ObdFuel.ENGINE_ON_RPM || !(t.rpmMax[i].isNaN() || t.rpmMax[i] <= rpmLimit) || t.covered[i] <= 0) continue
-                    out[RPM_BANDS.indexOfFirst { r < it }.let { if (it < 0) RPM_BANDS.size else it }] += t.covered[i].toLong()
+                    out[edges.indexOfFirst { r < it }.let { if (it < 0) edges.size else it }] += t.covered[i].toLong()
                     any = true
                 }
             }
@@ -250,7 +267,8 @@ data class ObdStats(
          * The figures of [segments]. A window that holds an RPM reading above [rpmLimit] (stored by an
          * older version) has no RPM: its peak is an adapter error and its mean includes it.
          */
-        fun compute(segments: List<Segment>, rpmLimit: Float = RpmLimit.UNSET): ObdStats? {
+        fun compute(segments: List<Segment>, rpmLimit: Float = RpmLimit.UNSET, rpmTop: Float = RpmLimit.TYPICAL_TOP): ObdStats? {
+            val edges = rpmEdges(rpmTop)
             val sorted = segments.sortedBy { it.start }
             val tracks = sorted.mapNotNull { s -> s.data.obd?.takeIf { it.size == s.data.profile.size }?.let { s to it } }
             if (tracks.isEmpty()) return null
@@ -328,7 +346,8 @@ data class ObdStats(
                 stepMs = step,
                 rpmLeftOut = leftOut,
                 rpmLimit = rpmLimit,
-                rpmBandsMs = rpmBands(segments, rpmLimit),
+                rpmBandsMs = rpmBands(segments, rpmLimit, edges),
+                rpmEdges = edges,
                 fuelSeries = fuelSeries,
             )
         }

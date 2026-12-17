@@ -125,7 +125,7 @@ class SectionViewModel(container: AppContainer, tripId: Long, from: Long, to: Lo
                     loading = false, trip = trip, stats = computed.copy(shape = shape), baro = part.any { it.data.baro },
                     chart = ChartSeries.of(part), routes = routes, markers = markers, settings = settings,
                     timeline = Timeline.of(part, computed.stops),
-                    obd = ObdStats.compute(part, settings.car(trip?.vehicleId).rpmLimit),
+                    obd = settings.car(trip?.vehicleId).let { car -> ObdStats.compute(part, car.rpmLimit, car.rpmTop) },
                 )
             }
             _state.value = loaded ?: SectionState(loading = false, trip = trip, settings = settings)

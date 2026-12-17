@@ -142,8 +142,8 @@ class ObdScreensTest {
         rule.onNodeWithText("Insights").performClick()
         await("Per trip")
         rule.onNodeWithText("All").performClick()
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("4,000+ rpm"))
-        await("4,000+ rpm")
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("5,600+ rpm"))
+        await("5,600+ rpm")
         shot("obd-insights")
     }
 

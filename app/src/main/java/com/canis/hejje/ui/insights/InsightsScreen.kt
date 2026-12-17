@@ -126,8 +126,11 @@ data class InsightsState(
     val today: LocalDate = LocalDate.now(),
     val daily: Map<LocalDate, Double> = emptyMap(),
     /** RPM bands of each trip the OBD adapter saw. */
-    val rpm: Map<Long, LongArray> = emptyMap(),
+    val rpm: Map<Long, TripRpm> = emptyMap(),
 )
+
+/** A trip's time in each RPM band, and the band edges (from its vehicle's highest RPM). */
+class TripRpm(val edges: IntArray, val ms: LongArray)
 
 internal const val WHO_MINE = "mine"
 internal const val WHO_PASSENGER = "passenger"
@@ -189,23 +192,25 @@ fun FoundRow.title(): String = when {
 
 class InsightsViewModel(container: AppContainer) : ViewModel() {
     /** RPM bands of each trip that has OBD data, worked out from its stored segments once. */
-    private val rpm = MutableStateFlow<Map<Long, LongArray>>(emptyMap())
+    private val rpm = MutableStateFlow<Map<Long, TripRpm>>(emptyMap())
 
     init {
         viewModelScope.launch(Dispatchers.Default) {
             // Each trip's RPM readings are checked against its own car's highest RPM; when one changes, all are worked out again.
-            var limits: Map<Long, Int>? = null
+            var limits: Map<Long, Pair<Float, Float>>? = null
             combine(container.trips.trips, container.settings.data) { trips, settings -> trips to settings }.collect { (trips, settings) ->
-                val now = settings.vehicles.associate { it.id to settings.car(it.id).maxRpm }
+                val now = settings.vehicles.associate { it.id to settings.car(it.id).let { c -> c.rpmLimit to c.rpmTop } }
                 if (now != limits) {
                     limits = now
                     rpm.value = emptyMap()
                 }
                 val done = rpm.value
-                val add = HashMap<Long, LongArray>()
+                val add = HashMap<Long, TripRpm>()
                 for (t in trips) {
                     if (t.trip.id in done || (t.trip.obdShare ?: 0.0) <= 0.0) continue
-                    ObdStats.rpmBands(container.trips.segments(t.trip.id), settings.car(t.trip.vehicleId).rpmLimit)?.let { add[t.trip.id] = it }
+                    val car = settings.car(t.trip.vehicleId)
+                    val edges = ObdStats.rpmEdges(car.rpmTop)
+                    ObdStats.rpmBands(container.trips.segments(t.trip.id), car.rpmLimit, edges)?.let { add[t.trip.id] = TripRpm(edges, it) }
                 }
                 if (add.isNotEmpty()) rpm.value = done + add
             }
@@ -407,10 +412,12 @@ fun InsightsScreen(onTrip: (Long) -> Unit, onNewSegment: () -> Unit = {}, onSegm
                         val ids = state.summaries.filter { Insights.dayOf(it.start, zone) in period }.map { it.id }
                         val rpms = ids.mapNotNull { state.rpm[it] }
                         if (rpms.isNotEmpty()) {
-                            val sum = LongArray(ObdStats.RPM_BANDS.size + 1) { i -> rpms.sumOf { it[i] } }
+                            val sum = LongArray(ObdStats.RPM_BAND_COUNT) { i -> rpms.sumOf { it.ms[i] } }
+                            // One vehicle's bands read in rpm; several vehicles' as shares of each one's highest RPM.
+                            val edges = rpms.map { it.edges.toList() }.distinct().singleOrNull()?.toIntArray()
                             if (sum.sum() > 0) {
-                                Text(stringResource(R.string.insights_rpm_bands), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
-                                BandBars(sum.toList(), f, label = ObdFormat::rpmBand)
+                                Text(stringResource(if (edges != null) R.string.insights_rpm_bands else R.string.insights_rpm_bands_share), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
+                                BandBars(sum.toList(), f, label = { i -> if (edges != null) ObdFormat.rpmBand(i, edges) else ObdFormat.rpmShareBand(i) })
                             }
                         }
                     }

@@ -209,4 +209,15 @@ class ObdTest {
         assertFalse(c.add(20f, 0.3f, 72f, 1.2f))
         assertEquals(n, c.count)
     }
+
+    @Test fun rpmBands_areFifthsOfTheVehiclesHighestRpm() {
+        // Not set: a typical car (7,000) or bike (11,000); set: the vehicle's own.
+        assertEquals(listOf(1400, 2800, 4200, 5600), ObdStats.rpmEdges(RpmLimit.top(0)).toList())
+        assertEquals(listOf(2200, 4400, 6600, 8800), ObdStats.rpmEdges(RpmLimit.top(0, twoWheeler = true)).toList())
+        assertEquals(listOf(1300, 2600, 3900, 5200), ObdStats.rpmEdges(RpmLimit.top(6_500)).toList())
+        assertEquals("0–1,300 rpm", com.canis.hejje.ui.ObdFormat.rpmBand(0, ObdStats.rpmEdges(6_500f)))
+        assertEquals("5,200+ rpm", com.canis.hejje.ui.ObdFormat.rpmBand(4, ObdStats.rpmEdges(6_500f)))
+        // Several vehicles together: shares of each one's highest RPM.
+        assertEquals(listOf("0–20%", "20–40%", "40–60%", "60–80%", "80%+"), (0..4).map { com.canis.hejje.ui.ObdFormat.rpmShareBand(it) })
+    }
 }
