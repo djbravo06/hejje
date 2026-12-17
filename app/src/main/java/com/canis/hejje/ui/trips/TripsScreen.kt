@@ -157,30 +157,33 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit, onSearch: () -> Un
             }
         }
         val today = LocalDate.now()
+        // A plain snapshot of the state for the list: built from a State read, the list's items could
+        // change in the middle of laying out one frame.
+        val ui = state
         // The tag marks a fully loaded list, so screen tests can wait for it before moving on.
         LazyColumn(
-            Modifier.fillMaxSize().then(if (state.loading) Modifier else Modifier.testTag(TRIPS_READY)),
+            Modifier.fillMaxSize().then(if (ui.loading) Modifier else Modifier.testTag(TRIPS_READY)),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
             item(key = "summary") {
                 InstrumentCluster(
-                    week = state.week, settings = state.settings, live = live, f = f, parkedPlace = state.parkedPlace,
+                    week = ui.week, settings = ui.settings, live = live, f = f, parkedPlace = ui.parkedPlace,
                     onParked = onParked, onStart = start, onStop = { haptics.confirm(); vm.stopRecording() }, next = next,
                     onVehicle = { haptics.tick(); choosingVehicle = true },
-                    obd = obd.takeIf { state.settings.obdEnabled && it.status != com.canis.hejje.obd.ObdStatus.OFF },
+                    obd = obd.takeIf { ui.settings.obdEnabled && it.status != com.canis.hejje.obd.ObdStatus.OFF },
                     // Same side margins as the trip cards; the vertical space lets the shadow fade out.
                     modifier = Modifier.padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 12.dp),
                 )
             }
-            if (state.tags.isNotEmpty()) {
+            if (ui.tags.isNotEmpty()) {
                 item(key = "tags") {
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = ScreenPadding).padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        state.tags.forEach { tag ->
+                        ui.tags.forEach { tag ->
                             FilterChip(
-                                selected = tag == state.selectedTag, onClick = { haptics.tick(); vm.selectTag(tag) }, label = { Text(tag) },
+                                selected = tag == ui.selectedTag, onClick = { haptics.tick(); vm.selectTag(tag) }, label = { Text(tag) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -190,12 +193,12 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit, onSearch: () -> Un
                     }
                 }
             }
-            if (!state.loading && state.groups.isEmpty()) {
+            if (!ui.loading && ui.groups.isEmpty()) {
                 item(key = "empty") {
-                    EmptyState(stringResource(if (state.totalTrips == 0) R.string.trips_empty else R.string.trips_no_match))
+                    EmptyState(stringResource(if (ui.totalTrips == 0) R.string.trips_empty else R.string.trips_no_match))
                 }
             }
-            state.groups.forEachIndexed { index, group ->
+            ui.groups.forEachIndexed { index, group ->
                 stickyHeader(key = "day-${group.day}") {
                     Row(
                         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
@@ -210,7 +213,7 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit, onSearch: () -> Un
                     }
                 }
                 items(group.trips, key = { it.trip.id }) { item ->
-                    TripCard(item, f, Modifier.padding(horizontal = ScreenPadding, vertical = 6.dp).animateItem(), fuelUnit = state.settings.fuelUnit(item.trip.vehicleId)) { onTrip(item.trip.id) }
+                    TripCard(item, f, Modifier.padding(horizontal = ScreenPadding, vertical = 6.dp).animateItem(), fuelUnit = ui.settings.fuelUnit(item.trip.vehicleId)) { onTrip(item.trip.id) }
                 }
             }
         }
