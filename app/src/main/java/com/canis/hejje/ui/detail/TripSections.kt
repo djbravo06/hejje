@@ -247,12 +247,12 @@ internal fun cruisingText(mps: Float?, f: Formatter): String =
 
 /** A part of a trip: the same sections as a whole trip, in the same order, without the charts. */
 @Composable
-internal fun StatsSections(s: TripStats, baro: Boolean, f: Formatter) {
+internal fun StatsSections(s: TripStats, baro: Boolean, f: Formatter, passenger: Boolean = false) {
     Column {
         TimeSection(s, f)
         SpeedSection(s, f)
         ElevationSection(s, baro, f)
-        StyleSection(s, f, emptyList())
+        StyleSection(s, f, emptyList(), passenger = passenger)
         RouteSection(s.shape, f)
     }
 }

@@ -1,5 +1,6 @@
 package com.canis.hejje.ui
 
+import com.canis.hejje.ui.components.LocalGarage
 import androidx.activity.BackEventCompat
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -325,10 +326,12 @@ private fun MainScaffold(container: AppContainer, openTripId: Long?, openReplay:
 
     val placesFlow = remember { container.db.zones().observe().map { list -> list.map { it.toPlace() } } }
     val places by placesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val garage by remember { container.settings.data.map { it.vehicles }.distinctUntilChanged() }
+        .collectAsStateWithLifecycle(initialValue = container.settings.current.vehicles)
     val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
     val back = remember(density, reduceMotion) { BackMotion(with(density) { BackMotion.SHIFT.roundToPx() }, reduceMotion) }
-    CompositionLocalProvider(LocalUndo provides undoHost, LocalPlaces provides places, LocalBackMotion provides back) {
+    CompositionLocalProvider(LocalUndo provides undoHost, LocalPlaces provides places, LocalBackMotion provides back, LocalGarage provides garage) {
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             // Without the bottom bar the snackbar would sit under the gesture area.

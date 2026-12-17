@@ -93,6 +93,12 @@ class TripsViewModel(private val container: AppContainer) : ViewModel() {
     fun startRecording() = container.controller.manualStart()
 
     fun stopRecording() = container.controller.manualStop()
+
+    /** The vehicle of the drive being recorded, and whether you are a passenger. */
+    fun setLiveVehicle(vehicleId: Long, passenger: Boolean) {
+        container.controller.setTripVehicle(vehicleId)
+        container.controller.setTripPassenger(passenger)
+    }
 }
 
 /** The newest drive's end, named, if the parked car is still within [PARKED_NEAR_M] of it. */

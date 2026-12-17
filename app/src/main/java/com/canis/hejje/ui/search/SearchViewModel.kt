@@ -1,5 +1,6 @@
 package com.canis.hejje.ui.search
 
+import com.canis.hejje.domain.Garage
 import android.content.Context
 import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
@@ -59,8 +60,11 @@ data class Filters(
     /** Index into [SearchViewModel.distanceSteps]' ranges, or -1 for any distance. */
     val distance: Int = -1,
     val tag: String? = null,
+    /** A garage vehicle's id, or null for any; [passenger] keeps only trips you were a passenger on. */
+    val vehicle: Long? = null,
+    val passenger: Boolean = false,
 ) {
-    val any: Boolean get() = date != DateFilter.ANY || distance >= 0 || tag != null
+    val any: Boolean get() = date != DateFilter.ANY || distance >= 0 || tag != null || vehicle != null || passenger
 }
 
 /** What the screen shows before anything is typed. */
@@ -100,6 +104,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     fun setDate(date: DateFilter, from: LocalDate? = null, to: LocalDate? = null) = filtersFlow.update { it.copy(date = date, from = from, to = to) }
     fun setDistance(index: Int) = filtersFlow.update { it.copy(distance = index) }
     fun setTag(tag: String?) = filtersFlow.update { it.copy(tag = tag) }
+    fun setVehicle(vehicle: Long?, passenger: Boolean) = filtersFlow.update { it.copy(vehicle = vehicle, passenger = passenger) }
 
     /** Remembers a search (most recent first, six kept). */
     fun remember(text: String = query.value) {
@@ -135,11 +140,14 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val places = zones.map { it.toPlace() }
+        val garage = container.settings.current.vehicles
         val range = dateRange(fl, today)
         val dist = distanceRange(fl.distance)
         val kept = trips.filter { t ->
             val day = Insights.dayOf(t.trip.startTime, zone)
             (fl.tag == null || t.tags.any { it.name == fl.tag }) &&
+                (fl.vehicle == null || Garage.of(garage, t.trip.vehicleId).id == fl.vehicle) &&
+                (!fl.passenger || t.trip.passenger) &&
                 (range == null || day in range) &&
                 (dist == null || t.trip.distanceM in dist)
         }

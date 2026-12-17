@@ -52,6 +52,17 @@ fun Vehicle.label(): String = name.ifBlank { stringResource(kind.defaultNameRes)
 
 fun Vehicle.label(context: Context): String = name.ifBlank { context.getString(kind.defaultNameRes) }
 
+/** The garage, for screens that show a trip's vehicle. */
+val LocalGarage = androidx.compose.runtime.staticCompositionLocalOf { listOf(Vehicle.DEFAULT) }
+
+/** The orange icon of a trip's vehicle (or the passenger's), with its name for TalkBack. */
+@Composable
+fun TripVehicleIcon(vehicleId: Long?, passenger: Boolean, modifier: Modifier = Modifier, size: Dp = 16.dp) {
+    val v = com.canis.hejje.domain.Garage.of(LocalGarage.current, vehicleId)
+    val name = if (passenger) stringResource(R.string.vehicle_of, v.label(), stringResource(R.string.passenger)) else v.label()
+    Icon(if (passenger) HejjeIcons.Passenger else v.kind.icon, name, modifier.size(size), tint = LocalPalette.current.accent)
+}
+
 /** The vehicle's orange icon (or the passenger's). */
 @Composable
 fun VehicleIcon(kind: VehicleKind, modifier: Modifier = Modifier, passenger: Boolean = false, size: Dp = 20.dp) {

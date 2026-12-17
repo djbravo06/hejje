@@ -1,5 +1,9 @@
 package com.canis.hejje.ui.search
 
+import com.canis.hejje.ui.components.label
+import com.canis.hejje.ui.components.LocalGarage
+import com.canis.hejje.domain.Garage
+import com.canis.hejje.ui.components.TripVehicleIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -205,6 +209,24 @@ private fun FilterRow(filters: Filters, tags: List<String>, vm: SearchViewModel,
             listOf(stringResource(R.string.search_dist_any)) + ranges,
         ) { vm.setDistance(it - 1) }
 
+        // Vehicle: only once the garage has more than one.
+        val garage = Garage.active(LocalGarage.current, filters.vehicle)
+        if (garage.size > 1) {
+            val names = garage.map { it.label() }
+            val passengerName = stringResource(R.string.passenger)
+            val label = when {
+                filters.passenger -> passengerName
+                filters.vehicle != null -> garage.firstOrNull { it.id == filters.vehicle }?.label() ?: names.first()
+                else -> stringResource(R.string.filter_any_vehicle)
+            }
+            MenuChip(label, filters.vehicle != null || filters.passenger, listOf(stringResource(R.string.filter_any_vehicle)) + names + passengerName) { i ->
+                when (i) {
+                    0 -> vm.setVehicle(null, false)
+                    garage.size + 1 -> vm.setVehicle(null, true)
+                    else -> vm.setVehicle(garage[i - 1].id, false)
+                }
+            }
+        }
         if (tags.isNotEmpty()) {
             MenuChip(filters.tag ?: stringResource(R.string.search_tag_any), filters.tag != null, listOf(stringResource(R.string.search_tag_any)) + tags) {
                 vm.setTag(if (it == 0) null else tags[it - 1])
@@ -300,6 +322,8 @@ private fun ResultRow(row: SearchRow, words: List<String>, place: String, f: For
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                TripVehicleIcon(trip.vehicleId, trip.passenger)
+                Spacer(Modifier.width(6.dp))
                 Text(bold(title, words), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 Text(

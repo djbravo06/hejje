@@ -1,5 +1,8 @@
 package com.canis.hejje.ui.trips
 
+import com.canis.hejje.ui.components.label
+import com.canis.hejje.ui.components.icon
+import com.canis.hejje.domain.Vehicle
 import com.canis.hejje.domain.Garage
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -178,7 +181,10 @@ internal fun IdleCard(week: Totals, settings: SettingsData, parkedPlace: String?
  * engine light speak up only when something is wrong.
  */
 @Composable
-internal fun DriveCard(live: LiveState, next: NextStop?, f: Formatter, onStop: () -> Unit, obd: ObdLive?, maxRpm: Int) {
+internal fun DriveCard(
+    live: LiveState, next: NextStop?, f: Formatter, onStop: () -> Unit, obd: ObdLive?, maxRpm: Int,
+    vehicle: Vehicle = Vehicle.DEFAULT, onVehicle: () -> Unit = {},
+) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -192,14 +198,24 @@ internal fun DriveCard(live: LiveState, next: NextStop?, f: Formatter, onStop: (
     val carSpeed = engine?.sample?.speed?.takeUnless { it.isNaN() }?.div(3.6f)
     val uncertain = carSpeed == null && liveUncertain(live, now)
     val speed = carSpeed ?: live.speed.takeIf { live.hasFix && !live.gap }
-    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             PulsingDot(size = 7.dp)
-            Text(
-                stringResource(if (live.hasFix) R.string.drive_recording else R.string.notif_waiting_gps),
-                Modifier.weight(1f).padding(start = 8.dp, end = 8.dp),
-                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium), color = Drive.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            // "Recording · Pulsar": tap to change the vehicle, or to say you're a passenger.
+            val head = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            val name = if (live.passenger) stringResource(R.string.vehicle_of, vehicle.label(), stringResource(R.string.passenger)) else vehicle.label()
+            Row(
+                Modifier.weight(1f).padding(start = 2.dp, end = 8.dp).clip(RoundedCornerShape(8.dp))
+                    .clickable(onClickLabel = stringResource(R.string.vehicle_choose), onClick = onVehicle)
+                    .heightIn(min = 44.dp).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(stringResource(if (live.hasFix) R.string.drive_recording else R.string.notif_waiting_gps), style = head, color = Drive.text, maxLines = 1)
+                Text("  ·  ", style = head, color = Drive.muted, maxLines = 1)
+                Icon(if (live.passenger) HejjeIcons.Passenger else vehicle.kind.icon, null, Modifier.size(16.dp), tint = Drive.accent)
+                Spacer(Modifier.width(5.dp))
+                Text(name, Modifier.weight(1f, fill = false), style = head, color = Drive.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Signal(engine != null, live.hasFix && !uncertain)
         }
         val described = when {

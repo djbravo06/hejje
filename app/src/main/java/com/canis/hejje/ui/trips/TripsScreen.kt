@@ -1,5 +1,7 @@
 package com.canis.hejje.ui.trips
 
+import com.canis.hejje.ui.components.TripVehicleIcon
+import com.canis.hejje.ui.components.VehicleChooser
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -112,6 +114,14 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit, onSearch: () -> Un
     val state by vm.state.collectAsStateWithLifecycle()
     // Collected separately: it changes with every GPS fix and must not redraw the whole list.
     val live by vm.live.collectAsStateWithLifecycle()
+    var choosingVehicle by remember { mutableStateOf(false) }
+    live?.takeIf { choosingVehicle }?.let { l ->
+        VehicleChooser(
+            state.settings.vehicles, l.vehicleId, l.passenger,
+            onDone = { id, passenger -> choosingVehicle = false; vm.setLiveVehicle(id, passenger) },
+            onDismiss = { choosingVehicle = false },
+        )
+    }
     val next by vm.next.collectAsStateWithLifecycle()
     val obd by container.obd.live.collectAsStateWithLifecycle()
     val f = rememberFormatter(state.settings.miles)
@@ -151,6 +161,7 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit, onSearch: () -> Un
                 InstrumentCluster(
                     week = state.week, settings = state.settings, live = live, f = f, parkedPlace = state.parkedPlace,
                     onParked = onParked, onStart = start, onStop = { haptics.confirm(); vm.stopRecording() }, next = next,
+                    onVehicle = { haptics.tick(); choosingVehicle = true },
                     obd = obd.takeIf { state.settings.obdEnabled && it.status != com.canis.hejje.obd.ObdStatus.OFF },
                     // Same side margins as the trip cards; the vertical space lets the shadow fade out.
                     modifier = Modifier.padding(horizontal = ScreenPadding).padding(top = 8.dp, bottom = 12.dp),
@@ -254,7 +265,11 @@ fun TripCard(item: TripWithTags, f: Formatter, modifier: Modifier = Modifier, fu
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(time, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TripVehicleIcon(trip.vehicleId, trip.passenger)
+                    Spacer(Modifier.width(6.dp))
+                    Text(time, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(stats, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 if (item.tags.isNotEmpty()) {

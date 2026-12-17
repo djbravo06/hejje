@@ -114,7 +114,7 @@ class SectionViewModel(container: AppContainer, tripId: Long, from: Long, to: Lo
             val loaded = withContext(Dispatchers.Default) {
                 val part = TripEditor.trim(segments, from, to)
                 if (part.isEmpty()) return@withContext null
-                val computed = StatsCalculator.compute(part)
+                val computed = StatsCalculator.compute(part, container.trips.vehicleOf(trip?.vehicleId))
                 // Measured between the two chosen points, so always against the straight line.
                 val shape = RouteShape.of(part.map { it.data.route.lat to it.data.route.lon }, computed.distanceM, roundTrips = false)
                 val routes = part.flatMap { s -> PrivacyZones.trim(s.data.route, hidden).map(MapRoute::of) }.filter { it.size > 0 }
@@ -218,7 +218,7 @@ fun SectionScreen(tripId: Long, from: Long, to: Long, onBack: () -> Unit, onTrip
                     }
                 }
             }
-            item(key = "stats") { StatsSections(stats, state.baro, f) }
+            item(key = "stats") { StatsSections(stats, state.baro, f, passenger = state.trip?.passenger == true) }
             state.obd?.let { obd -> item(key = "obd") { ObdSections(obd, f) } }
         }
     }

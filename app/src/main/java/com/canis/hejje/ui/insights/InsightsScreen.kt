@@ -1,5 +1,12 @@
 package com.canis.hejje.ui.insights
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilterChip
+import com.canis.hejje.ui.components.label
+import com.canis.hejje.ui.components.VehicleIcon
+import com.canis.hejje.domain.Garage
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -123,6 +130,49 @@ data class InsightsState(
     val rpm: Map<Long, LongArray> = emptyMap(),
 )
 
+internal const val WHO_MINE = "mine"
+internal const val WHO_PASSENGER = "passenger"
+
+/** Only the drives [who] picks: "mine" (not as a passenger), "passenger", or "v<id>" for one vehicle. */
+internal fun InsightsState.only(who: String): InsightsState {
+    val pick: (TripSummary) -> Boolean = when {
+        who == WHO_PASSENGER -> { t -> t.passenger }
+        who.startsWith("v") -> { t -> !t.passenger && t.vehicleId == who.drop(1).toLongOrNull() }
+        else -> { t -> !t.passenger }
+    }
+    val kept = summaries.filter(pick)
+    if (kept.size == summaries.size) return this
+    val ids = kept.mapTo(HashSet()) { it.id }
+    val zone = ZoneId.systemDefault()
+    return copy(
+        summaries = kept, trips = trips.filter { it.trip.id in ids },
+        daily = kept.groupBy { Insights.dayOf(it.start, zone) }.mapValues { (_, l) -> l.sumOf { it.distanceM } },
+    )
+}
+
+/** My vehicles · each vehicle · Passenger. Hidden while there is only one vehicle and no passenger trips. */
+@Composable
+private fun WhoChips(all: InsightsState, who: String, onPick: (String) -> Unit) {
+    val used = all.summaries.filter { !it.passenger }.map { it.vehicleId }.toSet()
+    val vehicles = all.settings.vehicles.filter { it.id in used || (!it.archived && all.settings.vehicles.count { v -> !v.archived } > 1) }
+    val anyPassenger = all.summaries.any { it.passenger }
+    if (vehicles.size <= 1 && !anyPassenger) return
+    val palette = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = ScreenPadding).padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        @Composable
+        fun chip(key: String, text: String, icon: (@Composable () -> Unit)?) = FilterChip(
+            selected = who == key, onClick = { onPick(key) }, label = { Text(text) }, leadingIcon = icon,
+            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accent.copy(alpha = 0.16f)),
+        )
+        chip(WHO_MINE, stringResource(R.string.filter_my_vehicles), null)
+        if (vehicles.size > 1) vehicles.forEach { v -> chip("v${v.id}", v.label()) { VehicleIcon(v.kind, size = 18.dp) } }
+        if (anyPassenger) chip(WHO_PASSENGER, stringResource(R.string.passenger)) { VehicleIcon(com.canis.hejje.domain.VehicleKind.CAR, passenger = true, size = 18.dp) }
+    }
+}
+
 /** A saved segment and how long it usually takes. */
 data class SavedSegment(val id: Long, val name: String, val drives: Int, val typicalMs: Long?, val bestMs: Long?)
 
@@ -166,6 +216,7 @@ class InsightsViewModel(container: AppContainer) : ViewModel() {
                 Places.placeAt(e.endLat, e.endLon, places)?.name ?: e.endPlace, t.tags.map { it.name }, e.circuity, e.twistiness,
                 altMax = e.altMax, nightShare = e.nightShare, idleMs = e.idleMs,
                 bandsMs = e.bands.split(',').map { it.trim().toLongOrNull() ?: 0L }, cruising = e.cruising, hardEvents = e.hardBrakes + e.hardAccels,
+                vehicleId = Garage.of(settings.vehicles, e.vehicleId).id, kind = settings.vehicle(e.vehicleId).kind, passenger = e.passenger,
             )
         }
         InsightsState(
@@ -218,7 +269,10 @@ private const val NAME_NEAR_M = 500.0
 @Composable
 fun InsightsScreen(onTrip: (Long) -> Unit, onNewSegment: () -> Unit = {}, onSegment: (Long) -> Unit = {}, onFound: (points: DoubleArray, name: String) -> Unit = { _, _ -> }) {
     val vm = hejjeViewModel { InsightsViewModel(it) }
-    val state by vm.state.collectAsStateWithLifecycle()
+    val all by vm.state.collectAsStateWithLifecycle()
+    // Whose drives: yours in every vehicle (the default), one vehicle, or the ones you were a passenger on.
+    var who by rememberSaveable { mutableStateOf(WHO_MINE) }
+    val state = remember(all, who) { all.only(who) }
     val segments by vm.segments.collectAsStateWithLifecycle()
     val found by vm.found.collectAsStateWithLifecycle()
     val f = rememberFormatter(state.settings.miles)
@@ -230,8 +284,8 @@ fun InsightsScreen(onTrip: (Long) -> Unit, onNewSegment: () -> Unit = {}, onSegm
 
     Column(Modifier.fillMaxSize()) {
         HejjeTopBar(stringResource(R.string.tab_insights))
-        if (state.summaries.isEmpty()) {
-            if (!state.loading) EmptyState(stringResource(R.string.insights_empty))
+        if (all.summaries.isEmpty()) {
+            if (!all.loading) EmptyState(stringResource(R.string.insights_empty))
             return@Column
         }
         val zone = ZoneId.systemDefault()
@@ -244,6 +298,7 @@ fun InsightsScreen(onTrip: (Long) -> Unit, onNewSegment: () -> Unit = {}, onSegm
         fun toggle(key: String) { haptics.tick(); open = if (open == key) null else key }
 
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+            item(key = "who") { WhoChips(all, who) { haptics.tick(); who = it; open = null } }
             item(key = "period") {
                 PeriodPicker(
                     kind, period, state.today, canGoBack,
@@ -342,7 +397,7 @@ fun InsightsScreen(onTrip: (Long) -> Unit, onNewSegment: () -> Unit = {}, onSegm
                             Spacer(Modifier.weight(1f))
                         }
                         Text(stringResource(R.string.detail_speed_bands), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-                        BandBars(data.bandsMs.toList(), f)
+                        BandBars(data.bandsMs.toList(), f, label = { "${f.band(it, data.bandsKind)} ${f.speedUnit}" })
                         val ids = state.summaries.filter { Insights.dayOf(it.start, zone) in period }.map { it.id }
                         val rpms = ids.mapNotNull { state.rpm[it] }
                         if (rpms.isNotEmpty()) {
