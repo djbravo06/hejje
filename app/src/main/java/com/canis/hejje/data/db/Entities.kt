@@ -53,6 +53,10 @@ data class TripEntity(
     val fuel: Double? = null,
     /** Share of the trip's time with OBD readings (0..1); null without OBD. */
     val obdShare: Double? = null,
+    /** The garage vehicle it was made in ([com.canis.hejje.domain.Vehicle.id]); null = the first vehicle (trips from before the garage). */
+    val vehicleId: Long? = null,
+    /** Someone else drove: kept for the map and places, left out of driving stats. */
+    @ColumnInfo(defaultValue = "0") val passenger: Boolean = false,
 ) {
     val totalMs: Long get() = endTime - startTime
     val avgMovingSpeed: Float get() = if (movingMs > 0) (distanceM / (movingMs / 1000.0)).toFloat() else 0f

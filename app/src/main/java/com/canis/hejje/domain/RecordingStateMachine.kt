@@ -10,6 +10,9 @@ package com.canis.hejje.domain
  * - The recording then ends at the moment of the disconnect, not at the end of the grace period.
  * - A manual recording runs until stopped by hand, or until the car's Bluetooth, if it
  *   connected during the drive, disconnects.
+ * - With several vehicles, the device that started (or joined) the drive is its device: another
+ *   vehicle's device connecting or disconnecting meanwhile changes nothing.
+ * - A vehicle can be set not to end on disconnect; it then ends by hand or by standing still.
  */
 class RecordingStateMachine(var state: State = State(), private val graceMs: Long = DEFAULT_GRACE_MS) {
 
@@ -20,6 +23,8 @@ class RecordingStateMachine(var state: State = State(), private val graceMs: Lon
         val carConnected: Boolean = false,
         /** Time of the Bluetooth disconnect we are waiting out, or 0. */
         val disconnectAt: Long = 0,
+        /** The Bluetooth address of the vehicle device this drive belongs to (null: none, or not known). */
+        val device: String? = null,
     )
 
     sealed interface Effect {
@@ -30,41 +35,51 @@ class RecordingStateMachine(var state: State = State(), private val graceMs: Lon
         data object CancelSchedule : Effect
     }
 
-    fun onCarConnected(now: Long, autoRecord: Boolean): List<Effect> {
+    private fun other(device: String?) = device != null && state.device != null && !device.equals(state.device, ignoreCase = true)
+
+    fun onCarConnected(now: Long, autoRecord: Boolean, device: String? = null): List<Effect> {
         val s = state
+        // Another vehicle's device while this drive belongs to one: not ours.
+        if (s.recording && other(device)) return emptyList()
         return when {
             // Back after the grace period, but its timer has not run yet: the drive ended at the
             // disconnect, as the timer would have said. Then this is a fresh connection.
             s.recording && s.disconnectAt != 0L && now >= s.disconnectAt + graceMs -> {
                 state = State()
-                listOf(Effect.CancelSchedule, Effect.Stop(s.disconnectAt)) + onCarConnected(now, autoRecord)
+                listOf(Effect.CancelSchedule, Effect.Stop(s.disconnectAt)) + onCarConnected(now, autoRecord, device)
             }
             s.recording && s.disconnectAt != 0L -> {
-                state = s.copy(carConnected = true, disconnectAt = 0)
+                state = s.copy(carConnected = true, disconnectAt = 0, device = s.device ?: device)
                 listOf(Effect.CancelSchedule)
             }
             s.recording -> {
-                state = s.copy(carConnected = true)
+                state = s.copy(carConnected = true, device = s.device ?: device)
                 emptyList()
             }
             autoRecord -> {
-                state = State(recording = true, startedAt = now, manual = false, carConnected = true)
+                state = State(recording = true, startedAt = now, manual = false, carConnected = true, device = device)
                 listOf(Effect.Start(now, manual = false))
             }
             else -> {
-                state = s.copy(carConnected = true)
+                state = s.copy(carConnected = true, device = device)
                 emptyList()
             }
         }
     }
 
-    fun onCarDisconnected(now: Long): List<Effect> {
+    /** @param endsDrive false for a vehicle set not to end its drives on disconnect. */
+    fun onCarDisconnected(now: Long, device: String? = null, endsDrive: Boolean = true): List<Effect> {
         val s = state
+        if (other(device)) return emptyList()
         if (!s.recording) {
-            state = s.copy(carConnected = false)
+            state = s.copy(carConnected = false, device = null)
             return emptyList()
         }
         if (!s.carConnected || s.disconnectAt != 0L) return emptyList()
+        if (!endsDrive) {
+            state = s.copy(carConnected = false)
+            return emptyList()
+        }
         state = s.copy(carConnected = false, disconnectAt = now)
         return listOf(Effect.Schedule(now + graceMs))
     }
@@ -80,16 +95,34 @@ class RecordingStateMachine(var state: State = State(), private val graceMs: Lon
     fun onManualStart(now: Long): List<Effect> {
         val s = state
         if (s.recording) return emptyList()
-        state = State(recording = true, startedAt = now, manual = true, carConnected = s.carConnected)
+        state = State(recording = true, startedAt = now, manual = true, carConnected = s.carConnected, device = s.device.takeIf { s.carConnected })
         return listOf(Effect.Start(now, manual = true))
     }
 
     fun onManualStop(now: Long): List<Effect> {
         val s = state
         if (!s.recording) return emptyList()
-        state = State(carConnected = s.carConnected && s.disconnectAt == 0L)
+        val connected = s.carConnected && s.disconnectAt == 0L
+        state = State(carConnected = connected, device = s.device.takeIf { connected })
         val endAt = if (s.disconnectAt != 0L) s.disconnectAt else now
         return listOf(Effect.CancelSchedule, Effect.Stop(endAt))
+    }
+
+    /** No movement for long enough: the drive ended at [endAt], when it came to rest. */
+    fun onStill(endAt: Long): List<Effect> {
+        val s = state
+        if (!s.recording) return emptyList()
+        val connected = s.carConnected && s.disconnectAt == 0L
+        state = State(carConnected = connected, device = s.device.takeIf { connected })
+        return listOf(Effect.CancelSchedule, Effect.Stop(endAt))
+    }
+
+    /** Moving again after a drive ended by standing still, with the vehicle's Bluetooth still connected. */
+    fun onMovedAgain(now: Long): List<Effect> {
+        val s = state
+        if (s.recording || !s.carConnected) return emptyList()
+        state = State(recording = true, startedAt = now, manual = false, carConnected = true, device = s.device)
+        return listOf(Effect.Start(now, manual = false))
     }
 
     companion object {

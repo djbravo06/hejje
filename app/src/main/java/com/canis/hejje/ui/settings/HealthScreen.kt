@@ -1,5 +1,6 @@
 package com.canis.hejje.ui.settings
 
+import com.canis.hejje.domain.Garage
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -196,7 +197,7 @@ fun HealthScreen(onBack: () -> Unit, onCar: () -> Unit, onTrip: (Long) -> Unit =
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(t.title), style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            if (item.id == HealthId.CAR && item.ok) s.carName.orEmpty() else stringResource(if (item.ok) t.ok else t.bad),
+                            if (item.id == HealthId.CAR && item.ok) Garage.active(s.vehicles).flatMap { it.devices }.distinctBy { it.address.lowercase() }.joinToString(", ") { it.name } else stringResource(if (item.ok) t.ok else t.bad),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -306,6 +307,9 @@ fun describeLog(context: Context, e: LogEntity, f: Formatter): String {
         LogKind.OBD_LOST -> context.getString(R.string.log_obd_lost, e.detail)
         LogKind.OBD_NOT_FOUND -> context.getString(R.string.log_obd_not_found, e.detail)
         LogKind.OBD_LEFT_OUT -> context.getString(R.string.log_obd_left_out, e.detail)
+        LogKind.STILL_ENDED -> context.getString(R.string.log_still_ended)
+        LogKind.NEVER_MOVED -> context.getString(R.string.log_never_moved)
+        LogKind.MOVED_AGAIN -> context.getString(R.string.log_moved_again)
         null -> e.kind
     }
 }

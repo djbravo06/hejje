@@ -18,6 +18,9 @@ import com.canis.hejje.domain.MotionState
 import com.canis.hejje.domain.RawPoint
 import com.canis.hejje.domain.RecordingStateMachine
 import com.canis.hejje.domain.RecordingStateMachine.Effect
+import com.canis.hejje.domain.Garage
+import com.canis.hejje.domain.StillWatch
+import com.canis.hejje.domain.Vehicle
 import com.canis.hejje.domain.TripProcessor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,7 +50,13 @@ data class LiveState(
     val speedSigma: Float = Float.NaN,
     /** GPS has given no speed for too long to estimate one: [speed] is not to be shown. */
     val gap: Boolean = false,
+    /** The garage vehicle of this drive, and whether you are a passenger. */
+    val vehicleId: Long = Vehicle.FIRST_ID,
+    val passenger: Boolean = false,
 )
+
+/** A drive just ended by standing still while its vehicle's Bluetooth stayed connected: moving on restarts it. */
+data class Watch(val lat: Double, val lon: Double, val until: Long, val vehicleId: Long, val passenger: Boolean)
 
 /**
  * The single place that reacts to "car connected", "car disconnected", manual start/stop and
@@ -75,6 +84,29 @@ class RecordingController(
     private var lastPoint: RawPoint? = null
     private var lastFlush = 0L
     private var autoStartPending = false
+
+    /** The vehicle and driver of the drive being recorded (kept across restarts). */
+    private var currentVehicle: Long
+        get() = prefs.getLong(KEY_VEHICLE, Vehicle.FIRST_ID)
+        set(value) = prefs.edit(commit = true) { putLong(KEY_VEHICLE, value) }
+    private var currentPassenger: Boolean
+        get() = prefs.getBoolean(KEY_PASSENGER, false)
+        set(value) = prefs.edit(commit = true) { putBoolean(KEY_PASSENGER, value) }
+
+    /** The vehicle the next started drive gets (from the device that started it, or a restart). */
+    private var pendingVehicle: Long? = null
+    private var pendingPassenger = false
+    /** The next stop throws the drive away: it never moved. */
+    private var discardNext = false
+
+    private var still: StillWatch? = null
+    private var stillWarningShown = false
+    private val notifier by lazy { com.canis.hejje.notify.Notifier(app) }
+
+    private val _watch = MutableStateFlow<Watch?>(null)
+    /** Set while watching for moving on after a drive ended by standing still. */
+    val watching: StateFlow<Watch?> = _watch.asStateFlow()
+    private val watchTimer = Runnable { endWatch() }
 
     private val _live = MutableStateFlow<LiveState?>(null)
     val live: StateFlow<LiveState?> = _live.asStateFlow()
@@ -108,6 +140,7 @@ class RecordingController(
         manual = prefs.getBoolean("manual", false),
         carConnected = prefs.getBoolean("carConnected", false),
         disconnectAt = prefs.getLong("disconnectAt", 0),
+        device = prefs.getString("device", null),
     )
 
     private fun persist() {
@@ -115,25 +148,63 @@ class RecordingController(
         prefs.edit(commit = true) {
             putBoolean("recording", s.recording).putLong("startedAt", s.startedAt).putBoolean("manual", s.manual)
                 .putBoolean("carConnected", s.carConnected).putLong("disconnectAt", s.disconnectAt)
+                .putString("device", s.device)
         }
-        _active.value = s.recording || finishingCount.get() > 0
+        _active.value = s.recording || finishingCount.get() > 0 || _watch.value != null
     }
 
     private fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
     }
 
-    fun carConnected(source: String = "") = onMain {
+    /**
+     * A vehicle's Bluetooth device connected ([address]; null: the vehicle used last, as before
+     * the garage). A device no vehicle lists is ignored.
+     */
+    fun carConnected(source: String = "", address: String? = null) = onMain {
+        val s = settings.current
+        val vehicle = if (address == null) s.vehicle(s.lastVehicleId) else Garage.forDevice(s.vehicles, address, s.lastVehicleId) ?: return@onMain
         log?.add(LogKind.CAR_CONNECTED, source)
-        apply(machine.onCarConnected(now(), settings.current.autoRecord))
+        val adopting = machine.state.recording && machine.state.device == null && address != null
+        if (!machine.state.recording) {
+            pendingVehicle = vehicle.id
+            pendingPassenger = false
+        }
+        apply(machine.onCarConnected(now(), s.autoRecord && vehicle.autoStart, address))
+        pendingVehicle = null
+        // A drive started by hand that the vehicle's own Bluetooth then joins is that vehicle's.
+        if (adopting && machine.state.device != null) setTripVehicle(vehicle.id)
     }
 
-    fun carDisconnected(at: Long = now(), source: String = "") = onMain {
+    fun carDisconnected(at: Long = now(), source: String = "", address: String? = null) = onMain {
+        val s = settings.current
+        val vehicle = if (address == null) s.vehicle(currentVehicle) else Garage.forDevice(s.vehicles, address, s.lastVehicleId) ?: return@onMain
         log?.add(LogKind.CAR_DISCONNECTED, source)
-        apply(machine.onCarDisconnected(at))
+        apply(machine.onCarDisconnected(at, address, vehicle.endOnDisconnect))
+        if (!machine.state.carConnected && _watch.value != null) endWatch()
     }
 
     fun manualStart() = onMain { apply(machine.onManualStart(now())) }
+
+    /** The drive being recorded is in [vehicleId] (also the vehicle the next manual start uses). */
+    fun setTripVehicle(vehicleId: Long) = onMain {
+        currentVehicle = vehicleId
+        still?.let { old -> still = newStill(vehicleId, startedAt).also { it.state = old.state } }
+        _live.value = _live.value?.copy(vehicleId = vehicleId)
+        scope.launch { settings.update { it.copy(lastVehicleId = vehicleId) } }
+    }
+
+    fun setTripPassenger(passenger: Boolean) = onMain {
+        currentPassenger = passenger
+        _live.value = _live.value?.copy(passenger = passenger)
+    }
+
+    /** "Keep recording": the drive does not end by standing still for a while. */
+    fun keepRecording() = onMain {
+        still?.hold(now())
+        persistStill()
+        cancelStillWarning()
+    }
 
     /** True while a start from outside the app is tried: a refusal is then not reported as a problem. */
     private var quietStartFailure = false
@@ -152,7 +223,13 @@ class RecordingController(
         return _live.value != null
     }
 
-    fun manualStop() = onMain { apply(machine.onManualStop(now())) }
+    fun manualStop() = onMain {
+        if (!machine.state.recording && _watch.value != null) {
+            endWatch()
+            return@onMain
+        }
+        apply(machine.onManualStop(now()))
+    }
 
     private val timer = Runnable { apply(machine.onTimer(now())) }
 
@@ -161,7 +238,7 @@ class RecordingController(
         persist()
         for (e in effects) when (e) {
             is Effect.Start -> start(e)
-            is Effect.Stop -> stop(startedAt, e.endAt)
+            is Effect.Stop -> stop(startedAt, e.endAt, discardNext).also { discardNext = false }
             is Effect.Schedule -> {
                 main.removeCallbacks(timer)
                 main.postDelayed(timer, max(0L, e.at - now()))
@@ -175,7 +252,16 @@ class RecordingController(
         lastPoint = null
         trace.reset()
         autoStartPending = !e.manual
-        _live.value = LiveState(e.at, e.manual)
+        val s = settings.current
+        val active = Garage.active(s.vehicles)
+        val vehicleId = pendingVehicle ?: active.firstOrNull { it.id == s.lastVehicleId }?.id ?: active.firstOrNull()?.id ?: Vehicle.FIRST_ID
+        currentVehicle = vehicleId
+        currentPassenger = pendingVehicle != null && pendingPassenger
+        endWatch()
+        still = newStill(vehicleId, e.at)
+        stillWarningShown = false
+        persistStill()
+        _live.value = LiveState(e.at, e.manual, vehicleId = vehicleId, passenger = currentPassenger)
         log?.add(LogKind.REC_STARTED, if (e.manual) DriveLog.MANUAL else DriveLog.AUTO)
         locationPrompt.onDriveStart(settings.current.locationPrompts)
         launchService()
@@ -193,10 +279,11 @@ class RecordingController(
     /** Called when recording could not begin; nothing has been recorded. */
     fun startFailed(reason: String) = onMain {
         val id = session
-        machine.state = RecordingStateMachine.State(carConnected = machine.state.carConnected)
+        machine.state = RecordingStateMachine.State(carConnected = machine.state.carConnected, device = machine.state.device.takeIf { machine.state.carConnected })
         main.removeCallbacks(timer)
         session = null
         _live.value = null
+        still = null
         trace.reset()
         persist()
         locationPrompt.onDriveEnd(enabled = false)
@@ -209,10 +296,14 @@ class RecordingController(
         scope.launch { settings.update { it.copy(lastProblem = reason, lastProblemAt = now()) } }
     }
 
-    private fun stop(startedAt: Long, endAt: Long) {
+    private fun stop(startedAt: Long, endAt: Long, discard: Boolean = false) {
         val id = session ?: return
+        val vehicleId = currentVehicle
+        val passenger = currentPassenger
         session = null
         _live.value = null
+        still = null
+        cancelStillWarning()
         trace.reset()
         finishingCount.incrementAndGet()
         _finishing.value = true
@@ -221,14 +312,14 @@ class RecordingController(
             try {
                 flushLock.withLock { buffer.flush() }
                 runCatching { beforeFinalize?.invoke(id) }
-                finalizer.finalize(id, startedAt, max(endAt, startedAt + 1))
+                if (discard) finalizer.discard(id) else finalizer.finalize(id, startedAt, max(endAt, startedAt + 1), vehicleId, passenger)
             } catch (ex: Exception) {
                 reportProblem(app.getString(R.string.problem_save_failed, ex.message ?: ex.javaClass.simpleName))
             } finally {
                 onMain {
                     locationPrompt.onDriveEnd(settings.current.locationPrompts)
                     _finishing.value = finishingCount.decrementAndGet() > 0
-                    _active.value = machine.state.recording || finishingCount.get() > 0
+                    _active.value = machine.state.recording || finishingCount.get() > 0 || _watch.value != null
                 }
             }
         }
@@ -263,6 +354,8 @@ class RecordingController(
         }
         val gap = p.fState >= 0 && p.fSpeed.isNaN()
         _live.value = live.copy(distanceM = distance, hasFix = true, lastFixAt = p.t, last = p, speed = shown, gap = gap)
+        still?.onFix(p.t, if (!p.fSpeed.isNaN()) p.fSpeed else p.speed)
+        checkStill()
         if (autoStartPending) {
             autoStartPending = false
             scope.launch { settings.update { it.copy(lastAutoStart = now()) } }
@@ -282,11 +375,97 @@ class RecordingController(
 
     /** Called regularly by the service: flags GPS loss (tunnel) for the notification. */
     fun checkFix() {
+        checkStill()
         val live = _live.value ?: return
         if (live.hasFix && now() - live.lastFixAt > FIX_LOST_MS) {
             _live.value = live.copy(hasFix = false)
             log?.add(LogKind.GPS_LOST)
         }
+    }
+
+    private fun newStill(vehicleId: Long, startedAt: Long): StillWatch {
+        val v = settings.current.vehicle(vehicleId)
+        return StillWatch(v.kind.movingKmh, v.stillMin * 60_000L, startedAt)
+    }
+
+    private fun persistStill() {
+        val st = still?.state ?: return
+        prefs.edit {
+            putLong("stillSince", st.slowSince).putBoolean("stillMoved", st.everMoved)
+                .putLong("stillHold", st.holdUntil).putBoolean("stillWarned", st.warned)
+        }
+    }
+
+    private fun restoreStill(vehicleId: Long, startedAt: Long) {
+        still = newStill(vehicleId, startedAt).also {
+            it.state = StillWatch.State(
+                everMoved = prefs.getBoolean("stillMoved", false),
+                slowSince = prefs.getLong("stillSince", startedAt),
+                holdUntil = prefs.getLong("stillHold", 0),
+                warned = prefs.getBoolean("stillWarned", false),
+            )
+        }
+    }
+
+    /** Ends the drive once it has stood still long enough; warns a few minutes before. */
+    private fun checkStill() {
+        val w = still ?: return
+        if (!machine.state.recording) return
+        val before = w.state
+        when (val a = w.check(now())) {
+            StillWatch.Action.Warn -> {
+                notifier.stillWarning(w.minutesLeft(now()))
+                stillWarningShown = true
+            }
+            is StillWatch.Action.End -> endStill(a)
+            StillWatch.Action.None -> if (w.state.slowSince == 0L) cancelStillWarning()
+        }
+        if (w.state != before) persistStill()
+    }
+
+    private fun cancelStillWarning() {
+        if (!stillWarningShown) return
+        stillWarningShown = false
+        notifier.cancelStillWarning()
+    }
+
+    private fun endStill(a: StillWatch.Action.End) {
+        val vehicleId = currentVehicle
+        val passenger = currentPassenger
+        val rest = lastPoint
+        log?.add(if (a.neverMoved) LogKind.NEVER_MOVED else LogKind.STILL_ENDED)
+        discardNext = a.neverMoved
+        apply(machine.onStill(max(a.at, startedAt + 1)))
+        discardNext = false
+        // Still connected to the vehicle (parked with the engine on, a bike's Bluetooth at home):
+        // moving on within the hour carries on, and joins this drive.
+        if (machine.state.carConnected && rest != null) {
+            _watch.value = Watch(rest.lat, rest.lon, now() + StillWatch.WATCH_MS, vehicleId, passenger)
+            main.removeCallbacks(watchTimer)
+            main.postDelayed(watchTimer, StillWatch.WATCH_MS)
+            persist()
+        }
+    }
+
+    /** A low-power fix while watching for moving on. */
+    fun onWatchFix(lat: Double, lon: Double, speed: Float) = onMain {
+        val w = _watch.value ?: return@onMain
+        if (machine.state.recording) return@onMain
+        val kind = settings.current.vehicle(w.vehicleId).kind
+        val moved = Geo.distance(w.lat, w.lon, lat, lon) >= StillWatch.WATCH_MOVED_M || (!speed.isNaN() && speed * 3.6f >= kind.movingKmh * 2)
+        if (!moved) return@onMain
+        log?.add(LogKind.MOVED_AGAIN)
+        pendingVehicle = w.vehicleId
+        pendingPassenger = w.passenger
+        apply(machine.onMovedAgain(now()))
+        pendingVehicle = null
+    }
+
+    private fun endWatch() {
+        main.removeCallbacks(watchTimer)
+        if (_watch.value == null) return
+        _watch.value = null
+        persist()
     }
 
     /**
@@ -318,7 +497,7 @@ class RecordingController(
         val s = machine.state
         if (!s.recording) return
         if (activeId == null) {
-            machine.state = RecordingStateMachine.State(carConnected = s.carConnected)
+            machine.state = RecordingStateMachine.State(carConnected = s.carConnected, device = s.device.takeIf { s.carConnected })
             persist()
             return
         }
@@ -328,7 +507,7 @@ class RecordingController(
         if (now() - lastSeen > STALE_MS) {
             log?.add(LogKind.STALE_CLOSED)
             // The drive is over, but whether the car is still connected is not: keep it, so its disconnect still counts.
-            machine.state = RecordingStateMachine.State(carConnected = s.carConnected)
+            machine.state = RecordingStateMachine.State(carConnected = s.carConnected, device = s.device.takeIf { s.carConnected })
             main.removeCallbacks(timer)
             persist()
             stop(s.startedAt, lastSeen)
@@ -336,7 +515,8 @@ class RecordingController(
             return
         }
         log?.add(LogKind.RECOVERED)
-        if (_live.value == null) _live.value = LiveState(s.startedAt, s.manual, distance, lastFixAt = lastTime ?: 0)
+        restoreStill(currentVehicle, s.startedAt)
+        if (_live.value == null) _live.value = LiveState(s.startedAt, s.manual, distance, lastFixAt = lastTime ?: 0, vehicleId = currentVehicle, passenger = currentPassenger)
         if (!launchService()) return
         if (s.disconnectAt != 0L) {
             apply(machine.onTimer(now()))
@@ -345,13 +525,14 @@ class RecordingController(
         checkCarStillConnected(lastTime)
     }
 
-    /** We may have missed the disconnect while the app was not running: check the car directly. */
+    /** We may have missed the disconnect while the app was not running: check the vehicle's device directly. */
     private fun checkCarStillConnected(lastTime: Long?) {
-        val address = settings.current.carAddress
+        val s = settings.current
+        val address = machine.state.device ?: s.vehicle(currentVehicle).devices.firstOrNull()?.address
         if (address != null && machine.state.carConnected) {
             CarBluetooth.isConnected(app, address) { connected ->
                 if (!connected && machine.state.carConnected && machine.state.disconnectAt == 0L) {
-                    carDisconnected(lastTime ?: now())
+                    carDisconnected(lastTime ?: now(), address = address.takeIf { machine.state.device != null })
                 }
             }
         }
@@ -371,6 +552,8 @@ class RecordingController(
 
     companion object {
         private const val KEY_SESSION = "session"
+        private const val KEY_VEHICLE = "vehicleId"
+        private const val KEY_PASSENGER = "passenger"
         private const val BATCH_SIZE = 30
         private const val BATCH_MS = 30_000L
         private const val FIX_LOST_MS = 15_000L

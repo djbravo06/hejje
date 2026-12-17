@@ -127,4 +127,10 @@ object CarBluetooth {
     }
 
     fun deviceAddress(device: BluetoothDevice?): String? = device?.address
+
+    /** The Bluetooth address of a companion link (Android 13+). */
+    fun addressOf(context: Context, associationId: Int): String? {
+        if (Build.VERSION.SDK_INT < 33) return null
+        return runCatching { cdm(context)?.myAssociations?.firstOrNull { it.id == associationId }?.deviceMacAddress?.toString() }.getOrNull()
+    }
 }

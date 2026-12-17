@@ -67,6 +67,14 @@ class RecordingService : Service() {
         }
     }
 
+    /** Low-power fixes while watching for moving on after a drive ended by standing still. */
+    private var watchingUpdates = false
+    private val watchCallback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            for (l in result.locations) controller.onWatchFix(l.latitude, l.longitude, if (l.hasSpeed()) l.speed else Float.NaN)
+        }
+    }
+
     private val pressureListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             val p = event.values[0]
@@ -119,15 +127,21 @@ class RecordingService : Service() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         scope.launch {
-            combine(controller.live, controller.finishing, controller.active) { live, finishing, active -> Triple(live, finishing, active) }
-                .collect { (live, finishing, active) ->
-                    if (live != null) startUpdates() else stopUpdates()
-                    if (!active) {
-                        shutdown()
-                    } else if (foreground) {
-                        showNotification(live, finishing && live == null)
-                    }
+            combine(controller.live, controller.finishing, controller.active, controller.watching) { live, finishing, active, watch ->
+                listOf(live, finishing, active, watch)
+            }.collect { (liveAny, finishingAny, activeAny, watchAny) ->
+                val live = liveAny as LiveState?
+                val finishing = finishingAny as Boolean
+                val active = activeAny as Boolean
+                val watching = watchAny != null && live == null
+                if (live != null) startUpdates() else stopUpdates()
+                if (watching) startWatching() else stopWatching()
+                if (!active) {
+                    shutdown()
+                } else if (foreground) {
+                    if (watching && !finishing) showWatching() else showNotification(live, finishing && live == null)
                 }
+            }
         }
     }
 
@@ -172,6 +186,33 @@ class RecordingService : Service() {
         shownFinishing = finishing
         val chip = live?.takeIf { it.hasFix }?.let { f.chipDistance(it.distanceM) }
         notifier.updateRecording(notifier.recording(live?.startedAt ?: controller.startedAt, text, finishing, chip))
+    }
+
+    private fun showWatching() {
+        if (shownText == WATCHING) return
+        shownText = WATCHING
+        notifier.updateRecording(notifier.watching())
+    }
+
+    /** A rough fix every half minute: enough to see the vehicle move on, cheap on the battery. */
+    @SuppressLint("MissingPermission")
+    private fun startWatching() {
+        if (watchingUpdates || !hasLocationPermission()) return
+        watchingUpdates = true
+        val request = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, WATCH_INTERVAL_MS)
+            .setMinUpdateIntervalMillis(WATCH_INTERVAL_MS / 2)
+            .build()
+        try {
+            fused.requestLocationUpdates(request, watchCallback, Looper.getMainLooper())
+        } catch (_: SecurityException) {
+            watchingUpdates = false
+        }
+    }
+
+    private fun stopWatching() {
+        if (!watchingUpdates) return
+        watchingUpdates = false
+        fused.removeLocationUpdates(watchCallback)
     }
 
     private fun hasLocationPermission() =
@@ -233,6 +274,7 @@ class RecordingService : Service() {
 
     private fun shutdown() {
         stopUpdates()
+        stopWatching()
         if (foreground) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         foreground = false
         stopSelf()
@@ -270,5 +312,7 @@ class RecordingService : Service() {
 
     companion object {
         private const val MAX_DRIVE_MS = 24 * 3_600_000L
+        private const val WATCH_INTERVAL_MS = 30_000L
+        private const val WATCHING = "watching"
     }
 }

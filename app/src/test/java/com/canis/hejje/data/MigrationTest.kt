@@ -8,6 +8,7 @@ import com.canis.hejje.HejjeApp
 import com.canis.hejje.data.db.HejjeDb
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -47,8 +48,9 @@ class MigrationTest {
         helper.runMigrationsAndValidate(name, 6, true, HejjeDb.MIGRATION_5_6).close()
         helper.runMigrationsAndValidate(name, 7, true, HejjeDb.MIGRATION_6_7).close()
         helper.runMigrationsAndValidate(name, 8, true, HejjeDb.MIGRATION_7_8).close()
+        helper.runMigrationsAndValidate(name, 9, true, HejjeDb.MIGRATION_8_9).close()
         val db = Room.databaseBuilder(app, HejjeDb::class.java, name)
-            .addMigrations(HejjeDb.MIGRATION_1_2, HejjeDb.MIGRATION_2_3, HejjeDb.MIGRATION_3_4, HejjeDb.MIGRATION_4_5, HejjeDb.MIGRATION_5_6, HejjeDb.MIGRATION_6_7, HejjeDb.MIGRATION_7_8).allowMainThreadQueries().build()
+            .addMigrations(HejjeDb.MIGRATION_1_2, HejjeDb.MIGRATION_2_3, HejjeDb.MIGRATION_3_4, HejjeDb.MIGRATION_4_5, HejjeDb.MIGRATION_5_6, HejjeDb.MIGRATION_6_7, HejjeDb.MIGRATION_7_8, HejjeDb.MIGRATION_8_9).allowMainThreadQueries().build()
         runBlocking {
             val trip = db.trips().trip(7)!!
             assertEquals("kept", trip.note)
@@ -56,6 +58,8 @@ class MigrationTest {
             assertNull("route shape is filled in later by the stats upgrade", trip.circuity)
             assertNull("trips recorded before OBD have no fuel", trip.fuel)
             assertNull(trip.obdShare)
+            assertNull("trips from before the garage belong to the first vehicle", trip.vehicleId)
+            assertFalse(trip.passenger)
             assertTrue("no OBD readings carried over", db.obd().sessions().isEmpty())
             val zone = db.zones().all().single()
             assertEquals("Home", zone.name)

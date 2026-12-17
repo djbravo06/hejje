@@ -23,6 +23,9 @@ data class TripSummary(
     val bandsMs: List<Long>? = null,
     val cruising: Float? = null,
     val hardEvents: Int = 0,
+    val vehicleId: Long = Vehicle.FIRST_ID,
+    val kind: VehicleKind = VehicleKind.CAR,
+    val passenger: Boolean = false,
 )
 
 data class Totals(val trips: Int = 0, val distanceM: Double = 0.0, val movingMs: Long = 0, val durationMs: Long = 0)

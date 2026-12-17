@@ -48,7 +48,7 @@ import com.canis.hejje.widget.HejjeWidget
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private enum class Picker { MERGE_GAP, MIN_TRIP, GPS, SENSITIVITY, UNITS, THEME, CACHE, SUMMARY, KEEP, REMINDERS, FUEL_GREEN, FUEL_RED }
+private enum class Picker { MERGE_GAP, MIN_TRIP, GPS, UNITS, THEME, CACHE, SUMMARY, KEEP, REMINDERS, FUEL_GREEN, FUEL_RED }
 
 @Composable
 fun SettingsScreen(onOpen: (String) -> Unit) {
@@ -119,13 +119,13 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
         else HejjeTopBar(stringResource(groups[group].first), onBack = { group = -1 })
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             if (group < 0) item {
+                SettingRow(stringResource(R.string.garage), stringResource(R.string.garage_summary), chevron = true) { onOpen(Routes.GARAGE) }
                 groups.forEachIndexed { i, (title, summary) ->
                     SettingRow(stringResource(title), stringResource(summary), chevron = true) { group = i }
                 }
                 SettingRow(stringResource(R.string.settings_about), stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), chevron = true) { onOpen(Routes.ABOUT) }
             }
             if (group == 0) item {
-                SettingRow(stringResource(R.string.settings_car), s.carName ?: stringResource(R.string.settings_car_none), chevron = true) { onOpen(Routes.CAR) }
                 SwitchRow(stringResource(R.string.settings_auto_record), stringResource(R.string.settings_auto_record_summary), s.autoRecord) { v -> set { it.copy(autoRecord = v) } }
                 SwitchRow(stringResource(R.string.settings_location_prompts), stringResource(R.string.settings_location_prompts_summary), s.locationPrompts) { v -> set { it.copy(locationPrompts = v) } }
                 SettingRow(stringResource(R.string.settings_merge_gap), mergeGapLabel(s.mergeGapMin)) { picker = Picker.MERGE_GAP }
@@ -134,7 +134,6 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                     if (s.minTripM == 0) stringResource(R.string.settings_min_trip_none) else f.distance(s.minTripM.toDouble()),
                 ) { picker = Picker.MIN_TRIP }
                 SettingRow(stringResource(R.string.settings_gps), stringResource(if (s.gpsMode == 0) R.string.settings_gps_best else R.string.settings_gps_saver)) { picker = Picker.GPS }
-                SettingRow(stringResource(R.string.settings_sensitivity), stringResource(sensitivityLabels[s.brakeSensitivity.coerceIn(0, 2)])) { picker = Picker.SENSITIVITY }
                 SettingRow(stringResource(R.string.settings_health), stringResource(R.string.settings_health_summary), chevron = true) { onOpen(Routes.HEALTH) }
             }
             if (group == 1) item { ObdSettings(s, onOpen) }
@@ -227,10 +226,6 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
             listOf(0 to stringResource(R.string.settings_gps_best_long), 1 to stringResource(R.string.settings_gps_saver_long)),
             s.gpsMode, { v -> set { it.copy(gpsMode = v) } }, { picker = null },
         )
-        Picker.SENSITIVITY -> ChoiceDialog(
-            stringResource(R.string.settings_sensitivity), sensitivityLabels.mapIndexed { i, l -> i to stringResource(l) },
-            s.brakeSensitivity, { v -> set { it.copy(brakeSensitivity = v) } }, { picker = null },
-        )
         Picker.UNITS -> ChoiceDialog(
             stringResource(R.string.settings_units),
             listOf(false to stringResource(R.string.settings_units_km), true to stringResource(R.string.settings_units_mi)),
@@ -310,7 +305,7 @@ private fun mergeGapLabel(minutes: Int): String = when {
     else -> stringResource(R.string.settings_hours_minutes, minutes / 60, minutes % 60)
 }
 
-private val sensitivityLabels = listOf(R.string.settings_sensitivity_low, R.string.settings_sensitivity_normal, R.string.settings_sensitivity_high)
+internal val sensitivityLabels = listOf(R.string.settings_sensitivity_low, R.string.settings_sensitivity_normal, R.string.settings_sensitivity_high)
 private val themeLabels = listOf(R.string.settings_theme_system, R.string.settings_theme_light, R.string.settings_theme_dark)
 private val reminderLabels = listOf(R.string.settings_reminders_off, R.string.settings_reminders_notify, R.string.settings_reminders_voice)
 private val summaryLabels = listOf(R.string.settings_summary_now, R.string.settings_summary_5, R.string.settings_summary_final, R.string.settings_summary_off)

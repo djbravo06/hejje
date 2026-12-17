@@ -96,7 +96,6 @@ import com.canis.hejje.ui.detail.TripDetailScreen
 import com.canis.hejje.ui.insights.InsightsScreen
 import com.canis.hejje.ui.onboarding.OnboardingScreen
 import com.canis.hejje.ui.settings.AboutScreen
-import com.canis.hejje.ui.settings.CarScreen
 import com.canis.hejje.ui.settings.HealthScreen
 import com.canis.hejje.ui.settings.ParkedScreen
 import com.canis.hejje.ui.settings.SettingsScreen
@@ -199,7 +198,8 @@ object Routes {
     const val HEALTH = "health"
     const val ZONES = "zones"
     const val GITHUB = "github"
-    const val CAR = "car"
+    const val GARAGE = "garage"
+    fun vehicle(id: Long) = "vehicle/$id"
     const val ABOUT = "about"
     const val OBD = "obd"
     fun obdCheck(address: String) = "obd?check=$address"
@@ -428,10 +428,15 @@ private fun MainScaffold(container: AppContainer, openTripId: Long?, openReplay:
                     }
                     composable(Routes.SEARCH) { ScreenBackground { com.canis.hejje.ui.search.SearchScreen(onBack = { nav.popBackStack() }, onTrip = { nav.navigate(Routes.trip(it)) }) } }
                     composable(Routes.PARKED) { ScreenBackground { ParkedScreen(onBack = { nav.popBackStack() }) } }
-                    composable(Routes.HEALTH) { ScreenBackground { HealthScreen(onBack = { nav.popBackStack() }, onCar = { nav.navigate(Routes.CAR) }, onTrip = { nav.navigate(Routes.trip(it)) }) } }
+                    composable(Routes.HEALTH) { ScreenBackground { HealthScreen(onBack = { nav.popBackStack() }, onCar = { nav.navigate(Routes.GARAGE) }, onTrip = { nav.navigate(Routes.trip(it)) }) } }
                     composable(Routes.ZONES) { ScreenBackground { ZonesScreen(onBack = { nav.popBackStack() }) } }
                     composable(Routes.GITHUB) { ScreenBackground { com.canis.hejje.ui.settings.GithubBackupScreen(onBack = { nav.popBackStack() }) } }
-                    composable(Routes.CAR) { ScreenBackground { CarScreen(onBack = { nav.popBackStack() }) } }
+                    composable(Routes.GARAGE) {
+                        ScreenBackground { com.canis.hejje.ui.settings.GarageScreen(onBack = { nav.popBackStack() }, onVehicle = { nav.navigate(Routes.vehicle(it)) }) }
+                    }
+                    composable("vehicle/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { back ->
+                        ScreenBackground { com.canis.hejje.ui.settings.VehicleScreen(back.arguments?.getLong("id") ?: 1L, onBack = { nav.popBackStack() }) }
+                    }
                     composable(
                         "obd?check={check}",
                         arguments = listOf(navArgument("check") { type = NavType.StringType; nullable = true; defaultValue = null }),

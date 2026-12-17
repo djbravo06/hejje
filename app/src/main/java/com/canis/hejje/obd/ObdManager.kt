@@ -100,7 +100,7 @@ class ObdManager(
     init {
         controller.beforeFinalize = { flush() }
         scope.launch {
-            combine(controller.live, settings.data, checking) { live, s, check -> live != null && usable(s) && s.obdAuto && !check }
+            combine(controller.live, settings.data, checking) { live, s, check -> live != null && usable(s) && s.obdAuto && !check && s.vehicle(live.vehicleId).usesObd }
                 .distinctUntilChanged()
                 .collect { on -> if (on) start() else stop() }
         }

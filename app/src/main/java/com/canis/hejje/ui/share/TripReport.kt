@@ -1,5 +1,6 @@
 package com.canis.hejje.ui.share
 
+import com.canis.hejje.domain.VehicleKind
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -58,6 +59,7 @@ object TripReport {
         val baro: Boolean,
         val tags: List<String>,
         val note: String,
+        val passenger: Boolean = false,
     )
 
     private val ink = 0xFF1D1B1A.toInt()
@@ -193,7 +195,7 @@ object TripReport {
         // Speed.
         out += title(str(R.string.detail_speed))
         if (c.speeds.size >= 2) out += chart(c.speeds, 0f, max(1f, c.speeds.max()) * 1.1f, f.speed(max(1f, c.speeds.max())), accent)
-        out += bands(str(R.string.detail_speed_bands), s.bandsMs.toList(), f) { f.band(it) + " " + f.speedUnit }
+        out += bands(str(R.string.detail_speed_bands), s.bandsMs.toList(), f) { f.band(it, s.kind) + " " + f.speedUnit }
         out += note(str(R.string.cruising_note))
 
         // Elevation.
@@ -220,19 +222,31 @@ object TripReport {
 
         // Driving style.
         out += title(str(R.string.detail_style))
-        val cornering = if (!s.cornering.isNaN() && s.sensorShare >= 0.2f) str(
+        val kind = s.kind
+        val approx = kind.twoWheeler || s.sensorShare < 0.05f
+        val cornering = if (kind.twoWheeler) {
+            if (s.lean.isNaN()) str(R.string.not_measured) else str(R.string.lean_value, s.lean.roundToInt())
+        } else if (!s.cornering.isNaN() && s.sensorShare >= 0.2f) str(
             when {
                 s.cornering < StatsCalculator.GENTLE_CORNERING -> R.string.cornering_gentle
                 s.cornering < StatsCalculator.FIRM_CORNERING -> R.string.cornering_moderate
                 else -> R.string.cornering_firm
             },
         ) else "–"
-        fun hard(n: Int, g: Float) = if (n == 0 || g.isNaN()) n.toString() else str(R.string.stat_hard_value, n, "%.2f".format(g))
+        fun hard(n: Int, g: Float) =
+            if (n == 0 || g.isNaN()) n.toString() else str(if (approx) R.string.stat_hard_value_approx else R.string.stat_hard_value, n, "%.2f".format(g))
+        if (c.passenger) {
+            out += paragraph(str(R.string.detail_passenger), 10f, muted, gap = 4f)
+        } else {
         out += figures(
             listOf(
-                str(R.string.stat_smoothness) to str(R.string.stat_smoothness_value, s.smoothness),
-                str(R.string.stat_cornering) to cornering,
-                str(R.string.hard_accel_short) to hard(s.hardAccels, s.hardestAccelG),
+                str(R.string.stat_smoothness) to when (kind) {
+                    VehicleKind.CAR -> str(R.string.stat_smoothness_value, s.smoothness)
+                    VehicleKind.BICYCLE -> str(R.string.not_measured)
+                    else -> str(R.string.fluidity_approx, s.smoothness)
+                },
+                str(if (kind.twoWheeler) R.string.stat_lean else R.string.stat_cornering) to cornering,
+                str(R.string.hard_accel_short) to if (kind.motorised) hard(s.hardAccels, s.hardestAccelG) else str(R.string.not_measured),
                 str(R.string.hard_brake_short) to hard(s.hardBrakes, s.hardestBrakeG),
             ),
             columns = 4,
@@ -248,7 +262,15 @@ object TripReport {
         } else if (s.hardAccels + s.hardBrakes == 0) {
             out += paragraph(str(R.string.hard_none), 10f, muted, gap = 4f)
         }
-        out += note(if (s.sensorShare >= 0.05f) str(R.string.detail_sensor_note, (s.sensorShare * 100).roundToInt()) else str(R.string.detail_gps_note))
+        out += note(
+            when {
+                kind == VehicleKind.BICYCLE -> str(R.string.detail_bicycle_note)
+                kind.twoWheeler -> str(R.string.detail_two_wheeler_note)
+                s.sensorShare >= 0.05f -> str(R.string.detail_sensor_note, (s.sensorShare * 100).roundToInt())
+                else -> str(R.string.detail_gps_note)
+            },
+        )
+        }
 
         // Engine, with the OBD adapter.
         c.obd?.let { o ->

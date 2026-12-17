@@ -1,5 +1,8 @@
 package com.canis.hejje.ui.onboarding
 
+import com.canis.hejje.domain.BtDevice
+import com.canis.hejje.domain.Vehicle
+import com.canis.hejje.domain.Garage
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -149,10 +152,14 @@ fun OnboardingScreen() {
                         Text(stringResource(R.string.car_none_paired), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                     }
                     devices.forEach { d ->
-                        val selected = d.address.equals(s.carAddress, ignoreCase = true)
+                        val selected = Garage.of(s.vehicles, Vehicle.FIRST_ID).hasDevice(d.address)
                         Row(
                             Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) {
-                                scope.launch { container.settings.update { it.copy(carAddress = d.address, carName = d.name) } }
+                                scope.launch {
+                                    container.settings.update { st ->
+                                        st.withVehicle(Garage.of(st.vehicles, Vehicle.FIRST_ID).copy(devices = listOf(BtDevice(d.address, d.name))))
+                                    }
+                                }
                             }.heightIn(min = 52.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -182,7 +189,7 @@ fun OnboardingScreen() {
                 stringResource(
                     when {
                         phase.fix == null -> phase.action
-                        isCarStep && hasBluetooth -> if (s.carAddress != null) R.string.action_continue else R.string.onboarding_car_later
+                        isCarStep && hasBluetooth -> if (Garage.addresses(s.vehicles).isNotEmpty()) R.string.action_continue else R.string.onboarding_car_later
                         stepDone -> if (last) R.string.onboarding_finish else R.string.action_continue
                         else -> phase.action
                     },

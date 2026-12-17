@@ -1,5 +1,7 @@
 package com.canis.hejje.data
 
+import com.canis.hejje.domain.Garage
+import com.canis.hejje.domain.Vehicle
 import androidx.room.withTransaction
 import com.canis.hejje.data.db.HejjeDb
 import com.canis.hejje.data.db.SegmentEntity
@@ -23,7 +25,14 @@ class TripBundle(val trip: TripEntity, val segments: List<SegmentEntity>, val ta
 /** How to reverse an edit: remove what it created and restore what it changed. */
 class Undo(val restore: List<TripBundle>, val remove: List<Long> = emptyList())
 
-class TripRepository(private val db: HejjeDb) {
+/**
+ * @param garage the vehicles trips can belong to; a trip's stats are worked out for its vehicle
+ *   (speed bands, hard-event thresholds).
+ */
+class TripRepository(
+    private val db: HejjeDb,
+    private val garage: () -> List<Vehicle> = { listOf(Vehicle.DEFAULT) },
+) {
     private val dao = db.trips()
 
     val trips: Flow<List<TripWithTags>> = dao.observeTrips()
@@ -72,8 +81,20 @@ class TripRepository(private val db: HejjeDb) {
         return TripBundle(trip, dao.segments(id), dao.tagIds(id))
     }
 
-    private suspend fun save(base: TripEntity?, uuid: String, segments: List<Segment>): Long {
-        val entity = withContext(Dispatchers.Default) { Codec.buildTrip(base, uuid, segments) }
+    /** The vehicle a trip was made in. */
+    fun vehicleOf(vehicleId: Long?): Vehicle = Garage.of(garage(), vehicleId)
+
+    private suspend fun save(
+        base: TripEntity?,
+        uuid: String,
+        segments: List<Segment>,
+        vehicleId: Long? = base?.vehicleId,
+        passenger: Boolean = base?.passenger ?: false,
+    ): Long {
+        val vehicle = vehicleOf(vehicleId)
+        val entity = withContext(Dispatchers.Default) {
+            Codec.buildTrip(base, uuid, segments, vehicle, passenger).copy(vehicleId = vehicleId)
+        }
         val rows = withContext(Dispatchers.Default) { segments.map { Codec.toEntity(0, it) } }
         return db.withTransaction {
             val id = if (base != null && base.id != 0L && dao.trip(base.id) != null) {
@@ -93,18 +114,46 @@ class TripRepository(private val db: HejjeDb) {
      * within the merge gap, otherwise it becomes a new trip.
      * @return the trip id, or null if the trip was shorter than the minimum length.
      */
-    suspend fun addRecording(segment: Segment, mergeGapMs: Long, minTripM: Int): Long? {
+    suspend fun addRecording(
+        segment: Segment,
+        mergeGapMs: Long,
+        minTripM: Int,
+        vehicleId: Long? = null,
+        passenger: Boolean = false,
+    ): Long? {
         val last = dao.latest()
-        if (last != null && TripEditor.continuesTrip(last.endTime, segment.start, mergeGapMs)) {
+        // Only the same vehicle (and the same driver) continues a trip: a car drive and a bike
+        // ride half an hour later are two trips.
+        val sameRide = last != null && vehicleOf(last.vehicleId).id == vehicleOf(vehicleId).id && last.passenger == passenger
+        if (last != null && sameRide && TripEditor.continuesTrip(last.endTime, segment.start, mergeGapMs)) {
             return save(last, last.uuid, segments(last.id) + segment)
         }
         if (minTripM > 0 && StatsCalculator.compute(listOf(segment)).distanceM < minTripM) return null
-        return save(null, UUID.randomUUID().toString(), listOf(segment))
+        return save(null, UUID.randomUUID().toString(), listOf(segment), vehicleId, passenger)
+    }
+
+    /** Moves a trip to another vehicle, or marks who drove; its stats are worked out again for it. */
+    suspend fun setVehicle(id: Long, vehicleId: Long, passenger: Boolean): Undo? {
+        val before = bundle(id) ?: return null
+        val segments = segments(id)
+        if (segments.isEmpty()) return null
+        save(before.trip, before.trip.uuid, segments, vehicleId, passenger)
+        dao.trip(id)?.let { dao.update(it.copy(startPlace = before.trip.startPlace, endPlace = before.trip.endPlace)) }
+        return Undo(listOf(before))
     }
 
     /** Inserts a complete trip (import). */
-    suspend fun insertTrip(uuid: String, segments: List<Segment>, note: String, startPlace: String?, endPlace: String?, tags: List<String>): Long {
-        val id = save(null, uuid, segments)
+    suspend fun insertTrip(
+        uuid: String,
+        segments: List<Segment>,
+        note: String,
+        startPlace: String?,
+        endPlace: String?,
+        tags: List<String>,
+        vehicleId: Long? = null,
+        passenger: Boolean = false,
+    ): Long {
+        val id = save(null, uuid, segments, vehicleId, passenger)
         dao.trip(id)?.let { dao.update(it.copy(note = note, startPlace = startPlace, endPlace = endPlace)) }
         tags.forEach { setTag(id, it, true) }
         return id
@@ -132,7 +181,7 @@ class TripRepository(private val db: HejjeDb) {
         // All or nothing: a split cut short must not leave the first half saved and the second lost.
         val newId = db.withTransaction {
             save(before.trip, before.trip.uuid, a)
-            save(null, UUID.randomUUID().toString(), b).also { id ->
+            save(null, UUID.randomUUID().toString(), b, before.trip.vehicleId, before.trip.passenger).also { id ->
                 before.tagIds.forEach { dao.addTripTag(TripTagEntity(id, it)) }
             }
         }
@@ -172,7 +221,8 @@ class TripRepository(private val db: HejjeDb) {
         for (t in dao.all()) {
             val segments = segments(t.id)
             if (segments.isEmpty()) continue
-            val rebuilt = withContext(Dispatchers.Default) { Codec.buildTrip(t, t.uuid, segments) }
+            val rebuilt = withContext(Dispatchers.Default) { Codec.buildTrip(t, t.uuid, segments, vehicleOf(t.vehicleId)) }
+                .copy(vehicleId = t.vehicleId)
             dao.update(rebuilt.copy(startPlace = t.startPlace, endPlace = t.endPlace))
         }
     }

@@ -62,6 +62,30 @@ object HejjeIcons {
         horizontalLineTo(16.1f); arcToRelative(2f, 2f, 0f, false, true, 1.9f, 1.5f); lineTo(20f, 12.5f); verticalLineTo(16f); close()
         moveTo(4.5f, 12f); horizontalLineTo(19.5f); moveTo(6.5f, 16f); verticalLineTo(18f); moveTo(17.5f, 16f); verticalLineTo(18f)
     }
+    val Motorbike = icon("Motorbike") {
+        circle(5.5f, 16f, 3f); circle(18.5f, 16f, 3f)
+        moveTo(5.5f, 16f); lineTo(9f, 10f); horizontalLineTo(13.5f); lineTo(16f, 13f)
+        moveTo(18.5f, 16f); lineTo(15.2f, 7f); horizontalLineTo(13f)
+        moveTo(9.5f, 13f); lineTo(12f, 16f); horizontalLineTo(15.5f)
+    }
+    val Scooter = icon("Scooter") {
+        circle(6f, 17f, 2.5f); circle(18f, 17f, 2.5f)
+        moveTo(3.5f, 15f); lineTo(5f, 11f); horizontalLineTo(10.5f); lineTo(11.5f, 14.5f)
+        moveTo(8.5f, 17f); horizontalLineTo(15.5f); lineTo(16.8f, 12.5f)
+        moveTo(18f, 17f); lineTo(16f, 6f); moveTo(14.5f, 6f); horizontalLineTo(17.5f)
+    }
+    val Bicycle = icon("Bicycle") {
+        circle(5.5f, 16f, 3.5f); circle(18.5f, 16f, 3.5f)
+        moveTo(5.5f, 16f); lineTo(11f, 16f); lineTo(15.6f, 9.5f); lineTo(18.5f, 16f)
+        moveTo(11f, 16f); lineTo(8.6f, 9f); moveTo(7.3f, 9f); horizontalLineTo(10f)
+        moveTo(9.4f, 11.2f); lineTo(15f, 10.3f)
+        moveTo(15.6f, 9.5f); lineTo(15f, 6.5f); horizontalLineTo(17.5f)
+    }
+    val Passenger = icon("Passenger") {
+        circle(12f, 7.5f, 3f)
+        moveTo(5.5f, 20f); verticalLineTo(18.5f); arcToRelative(4.5f, 4.5f, 0f, false, true, 4.5f, -4.5f)
+        horizontalLineTo(14f); arcToRelative(4.5f, 4.5f, 0f, false, true, 4.5f, 4.5f); verticalLineTo(20f)
+    }
     val Navigate = icon("Navigate") { moveTo(20f, 4f); lineTo(4f, 11f); lineTo(11f, 13f); lineTo(13f, 20f); close() }
     val Pin = icon("Pin") {
         moveTo(12f, 21f); curveTo(12f, 21f, 5.5f, 15f, 5.5f, 10f); arcToRelative(6.5f, 6.5f, 0f, true, true, 13f, 0f)

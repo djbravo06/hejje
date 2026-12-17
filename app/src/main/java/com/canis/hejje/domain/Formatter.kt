@@ -70,8 +70,8 @@ class Formatter(val miles: Boolean = false, val labels: Labels = Labels(), priva
     }
 
     /** Speed-band label such as "30-60" in the current unit. */
-    fun band(index: Int): String {
-        val limits = StatsCalculator.BANDS_KMH.map { if (miles) (it / 1.609344 / 5).roundToInt() * 5 else it }
+    fun band(index: Int, kind: VehicleKind = VehicleKind.CAR): String {
+        val limits = kind.bandsKmh.map { if (miles) (it / 1.609344 / 5).roundToInt() * 5 else it }
         return when (index) {
             0 -> "0–${limits[0]}"
             limits.size -> "${limits.last()}+"

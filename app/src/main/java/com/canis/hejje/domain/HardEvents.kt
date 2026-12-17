@@ -5,9 +5,9 @@ data class HardEvent(val brake: Boolean, val at: Long, val g: Float, val lat: Do
 
 object HardEvents {
     /** Every hard braking and acceleration of [segments], in time order. */
-    fun of(segments: List<Segment>): List<HardEvent> = segments.flatMap { s ->
+    fun of(segments: List<Segment>, vehicle: Vehicle = Vehicle.DEFAULT): List<HardEvent> = segments.flatMap { s ->
         val r = s.data.route
-        s.data.events.map { e ->
+        s.data.events.filter { StatsCalculator.counts(it.brake, it.peak, vehicle) }.map { e ->
             val speed = if (r.size == 0) 0f else r.indexAt(e.tMs / 1000f).let { fi ->
                 val i = fi.toInt().coerceIn(0, r.size - 1)
                 val j = minOf(i + 1, r.size - 1)

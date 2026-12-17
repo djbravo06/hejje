@@ -1,5 +1,6 @@
 package com.canis.hejje.ui.trips
 
+import com.canis.hejje.domain.Garage
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -159,7 +160,7 @@ internal fun IdleCard(week: Totals, settings: SettingsData, parkedPlace: String?
             }
         } else {
             Text(
-                stringResource(if (settings.carAddress != null && settings.autoRecord) R.string.summary_idle_auto else R.string.summary_idle_setup),
+                stringResource(if (settings.autoRecord && Garage.active(settings.vehicles).any { it.autoStart && it.devices.isNotEmpty() }) R.string.summary_idle_auto else R.string.summary_idle_setup),
                 style = TextStyle(fontSize = 13.sp), color = dash.muted, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
             )
         }

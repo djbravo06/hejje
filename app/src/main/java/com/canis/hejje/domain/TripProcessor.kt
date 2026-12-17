@@ -9,6 +9,11 @@ class ProcessorConfig(
     val accelThreshold: Float = 2.7f,
     val stepMs: Int = 5_000,
     val epsilonM: Double = 4.0,
+    /**
+     * Use the phone's motion sensors (cars). On a two-wheeler the phone leans with the bike and
+     * the engine shakes it, so only GPS is used: nothing sensor-based is then measured wrongly.
+     */
+    val useSensors: Boolean = true,
 )
 
 /** Turns the raw GPS fixes of one recording into a compact [Segment]. The raw points can then be discarded. */
@@ -151,7 +156,7 @@ object TripProcessor {
             altCount[w]++
         }
         val alt = FloatArray(wn) { if (altCount[it] > 0) (altSum[it] / altCount[it]).toFloat() else Float.NaN }
-        val sensed = sensorMs.any { it > 0 }
+        val sensed = cfg.useSensors && sensorMs.any { it > 0 }
         val profile = Profile(
             step, dist, IntArray(wn) { min(step.toFloat(), mov[it]).toInt() }, vmax, alt, a2,
             if (sensed) IntArray(wn) { min(step, sensorMs[it]) } else IntArray(0),
@@ -162,7 +167,7 @@ object TripProcessor {
         val gpsEvents = HarshEventDetector.detect(pts, start, cfg.brakeThreshold, cfg.accelThreshold)
         val events = if (sensed) SensorEvents.fuse(gpsEvents, pts, vs, start, cfg.brakeThreshold, cfg.accelThreshold) else gpsEvents
         val route = buildRoute(pts, vs, moving, start, cfg.epsilonM)
-        return Segment(start, end, SegmentData(route, profile, events, baro))
+        return Segment(start, end, SegmentData(route, profile, events, baro, lean = LeanAngle.estimate(pts)))
     }
 
     /**

@@ -103,6 +103,8 @@ class SegmentData(
     val baro: Boolean = false,
     /** The car's own data (OBD adapter), on the profile's windows; null when none was recorded. */
     val obd: com.canis.hejje.obd.ObdTrack? = null,
+    /** Approximate lean in the harder turns, degrees, from GPS ([LeanAngle]); null when not enough turning. */
+    val lean: Float? = null,
 )
 
 /** One continuous recording (Bluetooth connect to disconnect). Times are epoch milliseconds. */
@@ -142,6 +144,10 @@ data class TripStats(
     val sensorShare: Float = 0f,
     /** How directly and how twistily the route went. */
     val shape: RouteShape = RouteShape.NONE,
+    /** Two-wheelers: approximate lean in the harder turns, degrees (NaN when unknown or not a two-wheeler). */
+    val lean: Float = Float.NaN,
+    /** What the stats were worked out for. */
+    val kind: VehicleKind = VehicleKind.CAR,
 ) {
     val totalMs: Long get() = end - start
     val avgMovingSpeed: Float get() = if (movingMs > 0) (distanceM / (movingMs / 1000.0)).toFloat() else 0f

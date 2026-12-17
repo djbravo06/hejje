@@ -44,6 +44,8 @@ data class PeriodInsights(
     val rushShare: Float,
     val idleMs: Long,
     val bandsMs: LongArray,
+    /** Whose speed bands [bandsMs] uses (motor vehicles, or bicycles when the period has only those). */
+    val bandsKind: VehicleKind = VehicleKind.CAR,
     /** The speed held longest across the period's trips, m/s; NaN with too little driving. */
     val cruising: Float,
     /** Hard accelerations and brakings per 100 km; NaN under 10 km. */
@@ -68,8 +70,11 @@ object Periods {
         var cursor = if (today in drivenDays) today else today.minusDays(1)
         while (cursor in drivenDays) { current++; cursor = cursor.minusDays(1) }
 
-        val bands = LongArray(StatsCalculator.BANDS_KMH.size + 1)
-        trips.forEach { t -> t.bandsMs?.forEachIndexed { i, v -> if (i < bands.size) bands[i] += v } }
+        // Speed bands only add up across trips that share them: motor vehicles, or else bicycles.
+        val bandsKind = if (trips.isEmpty() || trips.any { it.kind.motorised }) VehicleKind.CAR else VehicleKind.BICYCLE
+        val bands = LongArray(bandsKind.bandsKmh.size + 1)
+        trips.filter { it.kind.bandsKmh.contentEquals(bandsKind.bandsKmh) }
+            .forEach { t -> t.bandsMs?.forEachIndexed { i, v -> if (i < bands.size) bands[i] += v } }
         val moving = trips.sumOf { it.movingMs }.coerceAtLeast(1)
         val duration = trips.sumOf { it.end - it.start }.coerceAtLeast(1)
         val km = trips.sumOf { it.distanceM } / 1000
@@ -92,6 +97,7 @@ object Periods {
             rushShare = (trips.sumOf { rushMs(it, zone) }.toDouble() / duration).toFloat(),
             idleMs = trips.sumOf { it.idleMs },
             bandsMs = bands,
+            bandsKind = bandsKind,
             cruising = cruising(trips),
             hardPer100Km = if (km < 10) Float.NaN else (trips.sumOf { it.hardEvents } / km * 100).toFloat(),
             places = groups { listOfNotNull(it.endPlace?.takeIf(String::isNotBlank)) }.take(5),

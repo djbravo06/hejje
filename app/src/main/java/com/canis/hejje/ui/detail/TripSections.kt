@@ -1,5 +1,6 @@
 package com.canis.hejje.ui.detail
 
+import com.canis.hejje.domain.VehicleKind
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -50,8 +51,9 @@ import kotlin.math.roundToInt
 
 /** "3 · up to 0.42 g": how many, and how hard the hardest was. */
 @Composable
-internal fun hardLabel(count: Int, hardestG: Float): String =
-    if (count == 0 || hardestG.isNaN()) count.toString() else stringResource(R.string.stat_hard_value, count, "%.2f".format(hardestG))
+internal fun hardLabel(count: Int, hardestG: Float, approx: Boolean = false): String =
+    if (count == 0 || hardestG.isNaN()) count.toString()
+    else stringResource(if (approx) R.string.stat_hard_value_approx else R.string.stat_hard_value, count, "%.2f".format(hardestG))
 
 /** Where the time went: a bar of moving, idle and parked, then stops and night driving. */
 @Composable
@@ -100,7 +102,7 @@ internal fun SpeedSection(s: TripStats, f: Formatter, chart: @Composable () -> U
     InfoTitle(stringResource(R.string.detail_speed), stringResource(R.string.cruising_note))
     chart()
     Text(stringResource(R.string.detail_speed_bands), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp))
-    BandBars(s.bandsMs.toList(), f)
+    BandBars(s.bandsMs.toList(), f, label = { "${f.band(it, s.kind)} ${f.speedUnit}" })
 }
 
 /** The height chart, then climb, descent and the lowest and highest points. */
@@ -129,15 +131,41 @@ internal fun ElevationSection(s: TripStats, baro: Boolean, f: Formatter, chart: 
 @Composable
 internal fun StyleSection(
     s: TripStats, f: Formatter, events: List<HardEvent>,
-    picked: HardEvent? = null, onPick: (HardEvent?) -> Unit = {}, cursorAt: Long? = null,
+    picked: HardEvent? = null, onPick: (HardEvent?) -> Unit = {}, cursorAt: Long? = null, passenger: Boolean = false,
 ) {
+    if (passenger) {
+        // Someone else drove: nothing here would describe you.
+        InfoTitle(stringResource(R.string.detail_style), null)
+        Text(stringResource(R.string.detail_passenger), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    val kind = s.kind
+    // Only the phone's motion sensors measure g directly; from GPS alone it is worked out, so approximate.
+    val approx = kind.twoWheeler || s.sensorShare < 0.05f
     InfoTitle(
         stringResource(R.string.detail_style),
-        if (s.sensorShare >= 0.05f) stringResource(R.string.detail_sensor_note, (s.sensorShare * 100).roundToInt()) else stringResource(R.string.detail_gps_note),
+        when {
+            kind == VehicleKind.BICYCLE -> stringResource(R.string.detail_bicycle_note)
+            kind.twoWheeler -> stringResource(R.string.detail_two_wheeler_note)
+            s.sensorShare >= 0.05f -> stringResource(R.string.detail_sensor_note, (s.sensorShare * 100).roundToInt())
+            else -> stringResource(R.string.detail_gps_note)
+        },
     )
     StatRow {
-        StatTile(stringResource(R.string.stat_smoothness), stringResource(R.string.stat_smoothness_value, s.smoothness), Modifier.weight(1f))
-        if (!s.cornering.isNaN() && s.sensorShare >= 0.2f) {
+        // Fluidity rests on how smoothly speed changes; a bicycle's pedalling makes that meaningless.
+        when (kind) {
+            VehicleKind.CAR -> StatTile(stringResource(R.string.stat_smoothness), stringResource(R.string.stat_smoothness_value, s.smoothness), Modifier.weight(1f))
+            VehicleKind.BICYCLE -> {}
+            else -> StatTile(stringResource(R.string.stat_smoothness), stringResource(R.string.fluidity_approx, s.smoothness), Modifier.weight(1f))
+        }
+        if (kind.twoWheeler) {
+            StatTile(
+                stringResource(R.string.stat_lean),
+                if (s.lean.isNaN()) stringResource(R.string.not_measured) else stringResource(R.string.lean_value, s.lean.roundToInt()),
+                Modifier.weight(1f),
+            )
+            if (kind == VehicleKind.BICYCLE) Spacer(Modifier.weight(1f))
+        } else if (!s.cornering.isNaN() && s.sensorShare >= 0.2f) {
             val label = when {
                 s.cornering < StatsCalculator.GENTLE_CORNERING -> R.string.cornering_gentle
                 s.cornering < StatsCalculator.FIRM_CORNERING -> R.string.cornering_moderate
@@ -148,20 +176,25 @@ internal fun StyleSection(
             Spacer(Modifier.weight(1f))
         }
     }
+    if (kind.twoWheeler && !s.lean.isNaN()) {
+        Text(stringResource(R.string.lean_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    }
+    val accelText = if (kind.motorised) hardLabel(s.hardAccels, s.hardestAccelG, approx) else stringResource(R.string.not_measured)
+    val brakeText = hardLabel(s.hardBrakes, s.hardestBrakeG, approx)
     if (events.isEmpty() && s.hardAccels + s.hardBrakes == 0) {
         Text(stringResource(R.string.hard_none), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
     } else if (events.isEmpty()) {
         // Counted, but without the moments (a part of a trip): the counts alone.
         StatRow {
-            StatTile(stringResource(R.string.hard_accel_short), hardLabel(s.hardAccels, s.hardestAccelG), Modifier.weight(1f))
-            StatTile(stringResource(R.string.hard_brake_short), hardLabel(s.hardBrakes, s.hardestBrakeG), Modifier.weight(1f))
+            StatTile(stringResource(R.string.hard_accel_short), accelText, Modifier.weight(1f))
+            StatTile(stringResource(R.string.hard_brake_short), brakeText, Modifier.weight(1f))
         }
     } else {
         Spacer(Modifier.height(8.dp))
         HardEventsChart(
             events, s.start, s.end, picked, onPick, f,
-            accelLabel = stringResource(R.string.hard_accel_short) + "  " + hardLabel(s.hardAccels, s.hardestAccelG),
-            brakeLabel = stringResource(R.string.hard_brake_short) + "  " + hardLabel(s.hardBrakes, s.hardestBrakeG),
+            accelLabel = stringResource(R.string.hard_accel_short) + "  " + accelText,
+            brakeLabel = stringResource(R.string.hard_brake_short) + "  " + brakeText,
             cursorAt = cursorAt,
         )
     }

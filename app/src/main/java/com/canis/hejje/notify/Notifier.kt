@@ -19,6 +19,7 @@ import com.canis.hejje.data.db.TripEntity
 import com.canis.hejje.domain.Formatter
 import com.canis.hejje.food.FoodReceiver
 import com.canis.hejje.recording.ControlReceiver
+import com.canis.hejje.domain.StillWatch
 import com.canis.hejje.ui.formatter
 
 class Notifier(private val context: Context) {
@@ -43,6 +44,9 @@ class Notifier(private val context: Context) {
         )
         nm.createNotificationChannel(
             NotificationChannel(CH_REPLAY, context.getString(R.string.channel_replay), NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_STILL, context.getString(R.string.channel_still), NotificationManager.IMPORTANCE_HIGH),
         )
         nm.createNotificationChannel(
             NotificationChannel(CH_FOOD_FEEDBACK, context.getString(R.string.channel_food_feedback), NotificationManager.IMPORTANCE_DEFAULT),
@@ -212,6 +216,50 @@ class Notifier(private val context: Context) {
     fun cancelReplay() = manager.cancel(ID_REPLAY)
 
     /** Location is off as a drive starts: one tap shows Android's "Turn on location?" dialog. */
+    /** The drive has not moved for a while and ends in [minutes] unless kept going. */
+    fun stillWarning(minutes: Int) {
+        val keep = PendingIntent.getBroadcast(
+            context, 2, Intent(context, ControlReceiver::class.java).setAction(ControlReceiver.ACTION_KEEP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        notify(
+            ID_STILL,
+            NotificationCompat.Builder(context, CH_STILL)
+                .setSmallIcon(R.drawable.ic_stat_hejje)
+                .setColor(ContextCompat.getColor(context, R.color.accent))
+                .setContentTitle(context.getString(R.string.notif_still_title))
+                .setContentText(context.resources.getQuantityString(R.plurals.notif_still_text, minutes, minutes))
+                .setContentIntent(open())
+                .addAction(0, context.getString(R.string.action_keep_recording), keep)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setTimeoutAfter(StillWatch.WARN_BEFORE_MS)
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    fun cancelStillWarning() = manager.cancel(ID_STILL)
+
+    /** The drive was saved after standing still; recording carries on if the vehicle moves on. */
+    fun watching(): Notification {
+        val stop = PendingIntent.getBroadcast(
+            context, 1, Intent(context, ControlReceiver::class.java).setAction(ControlReceiver.ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(context, CH_RECORDING)
+            .setSmallIcon(R.drawable.ic_stat_hejje)
+            .setColor(ContextCompat.getColor(context, R.color.accent))
+            .setContentTitle(context.getString(R.string.notif_watch_title))
+            .setContentText(context.getString(R.string.notif_watch_text))
+            .setContentIntent(open())
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(0, context.getString(R.string.action_done), stop)
+            .build()
+    }
+
     fun locationTurnOn() {
         val intent = Intent(context, com.canis.hejje.recording.LocationPromptActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val tap = PendingIntent.getActivity(context, 5, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -265,6 +313,8 @@ class Notifier(private val context: Context) {
 
     companion object {
         const val CH_RECORDING = "recording"
+        const val CH_STILL = "still"
+        const val ID_STILL = 8
         const val CH_SUMMARY = "summary"
         private const val CH_UPDATES_OLD = "updates"
         const val CH_LOCATION = "location"

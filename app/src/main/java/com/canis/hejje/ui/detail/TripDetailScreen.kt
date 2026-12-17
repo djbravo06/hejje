@@ -1,5 +1,8 @@
 package com.canis.hejje.ui.detail
 
+import com.canis.hejje.ui.components.label
+import com.canis.hejje.ui.components.VehicleChooser
+import com.canis.hejje.ui.components.VehicleChip
 import com.canis.hejje.data.PlaceRepository
 import com.canis.hejje.domain.Places
 import com.canis.hejje.ui.share.TripReport
@@ -151,6 +154,7 @@ fun TripDetailScreen(
     var menu by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<EditMode?>(null) }
     var newTag by remember { mutableStateOf(false) }
+    var choosingVehicle by remember { mutableStateOf(false) }
     var editPoint by remember { mutableIntStateOf(-1) }
 
     val msgDeleted = stringResource(R.string.detail_deleted)
@@ -194,7 +198,8 @@ fun TripDetailScreen(
                 title = if (PrivacyZones.inside(t.startLat, t.startLon, hidden) || PrivacyZones.inside(t.endLat, t.endLon, hidden)) {
                     Insights.dayOf(t.startTime, ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
                 } else title,
-                date = Insights.dayOf(t.startTime, ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy")) + "  ·  " + f.time(t.startTime) + " – " + f.time(t.endTime),
+                date = Insights.dayOf(t.startTime, ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy")) + "  ·  " + f.time(t.startTime) + " – " + f.time(t.endTime) +
+                    "  ·  " + state.settings.vehicle(t.vehicleId).label(context) + (if (t.passenger) " · " + res.getString(R.string.passenger) else ""),
                 stats = s, cruising = t.cruising,
                 routes = state.segments.flatMap { PrivacyZones.trim(it.data.route, hidden) },
                 timeline = state.timeline.map { e ->
@@ -222,8 +227,9 @@ fun TripDetailScreen(
                     }
                 },
                 speeds = state.chart.speeds, alts = state.chart.alts,
-                events = HardEvents.of(state.segments).filterNot { PrivacyZones.inside(it.lat, it.lon, hidden) },
-                obd = if (state.settings.obdEnabled) state.obd else null,
+                events = if (t.passenger) emptyList() else HardEvents.of(state.segments, state.settings.vehicle(t.vehicleId)).filterNot { PrivacyZones.inside(it.lat, it.lon, hidden) },
+                obd = if (state.settings.obdEnabled && !t.passenger) state.obd else null,
+                passenger = t.passenger,
                 baro = t.baro, tags = item?.tags?.map { it.name }.orEmpty(), note = t.note,
             )
             val ok = withContext(Dispatchers.IO) {
@@ -341,6 +347,20 @@ fun TripDetailScreen(
                             f.time(trip.startTime) + " – " + f.time(trip.endTime),
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                     )
+                    val vehicle = state.settings.vehicle(trip.vehicleId)
+                    VehicleChip(vehicle, trip.passenger, { haptics.tick(); choosingVehicle = true }, Modifier.padding(top = 8.dp))
+                    // A bicycle doing 82 km/h was not a bicycle: say so instead of showing odd figures quietly.
+                    if (trip.maxSpeed * 3.6f > vehicle.kind.implausibleKmh) {
+                        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(HejjeIcons.Warning, null, Modifier.size(18.dp), tint = LocalPalette.current.accent)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                stringResource(R.string.vehicle_check, vehicle.label(), f.speed(trip.maxSpeed)),
+                                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { choosingVehicle = true }) { Text(stringResource(R.string.action_change), color = LocalPalette.current.accentText) }
+                        }
+                    }
                     Spacer(Modifier.height(14.dp))
                     StatRow {
                         val small = MaterialTheme.typography.titleMedium
@@ -356,7 +376,7 @@ fun TripDetailScreen(
                     }
                 }
                 // The car's figures, only with OBD on and for trips the adapter saw.
-                val obdStats = if (state.settings.obdEnabled) state.obd else null
+                val obdStats = if (state.settings.obdEnabled && !trip.passenger) state.obd else null
                 item(key = "tags") {
                     FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         state.allTags.forEach { tag ->
@@ -455,7 +475,8 @@ fun TripDetailScreen(
                         }
                     }
                     item(key = "style") {
-                        val events = remember(state.segments) { HardEvents.of(state.segments) }
+                        val vehicle = state.settings.vehicle(trip.vehicleId)
+                        val events = remember(state.segments, vehicle) { if (trip.passenger) emptyList() else HardEvents.of(state.segments, vehicle) }
                         StyleSection(
                             stats, f, events, picked,
                             onPick = { e ->
@@ -468,6 +489,7 @@ fun TripDetailScreen(
                                 }
                             },
                             cursorAt = chart.times.getOrNull(selected),
+                            passenger = trip.passenger,
                         )
                     }
                     if (obdStats != null) item(key = "obd") { ObdSections(obdStats, f) }
@@ -566,6 +588,13 @@ fun TripDetailScreen(
         )
     }
 
+    if (choosingVehicle && trip != null) {
+        VehicleChooser(
+            state.settings.vehicles, state.settings.vehicle(trip.vehicleId).id, trip.passenger,
+            onDone = { id, passenger -> choosingVehicle = false; vm.setVehicle(id, passenger) },
+            onDismiss = { choosingVehicle = false },
+        )
+    }
     if (newTag) {
         var name by remember { mutableStateOf("") }
         AlertDialog(

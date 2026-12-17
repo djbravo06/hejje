@@ -7,8 +7,8 @@ import kotlin.math.sqrt
 
 /** Computes every trip statistic from the stored segments. Used after recording and after each edit. */
 object StatsCalculator {
-    /** Upper limits (km/h) of the speed bands; the last band is everything above. */
-    val BANDS_KMH = intArrayOf(30, 60, 90, 120)
+    /** Upper limits (km/h) of a car's speed bands; the last band is everything above. See [VehicleKind.bandsKmh]. */
+    val BANDS_KMH = VehicleKind.CAR.bandsKmh
     /** Only a stop of 15 minutes or more counts as one (and shows in the timeline). */
     const val MIN_STOP_MS = 15 * 60_000L
     /** Standard gravity, m/s², to give accelerations in g. */
@@ -18,6 +18,13 @@ object StatsCalculator {
     const val CRUISE_FROM_KMH = 10f
     const val CRUISE_MIN_MS = 120_000L
     private const val NIGHT_SUN_ALTITUDE = -0.833
+    /** An event's peak may sit a little under the threshold it was found with (it is averaged differently). */
+    private const val EVENT_TOLERANCE = 0.9f
+
+    /** Whether a recorded hard event (peak in m/s²) counts for [vehicle]: its thresholds, and a bicycle never reports acceleration. */
+    fun counts(brake: Boolean, peak: Float, vehicle: Vehicle): Boolean =
+        if (brake) peak >= vehicle.brakeThreshold * EVENT_TOLERANCE
+        else vehicle.reportsAcceleration && peak >= vehicle.accelThreshold * EVENT_TOLERANCE
 
     /** Profile acceleration (m/s²) at or below which Fluidity loses nothing, and at which it loses everything. */
     private const val CALM_RMS = 0.55
@@ -35,7 +42,7 @@ object StatsCalculator {
      * is scored the same way. Where the phone's sensors measured both blocks, their mean
      * acceleration gives the same quantity without GPS noise.
      */
-    fun roughness(segments: List<Segment>): Double {
+    fun roughness(segments: List<Segment>, useSensors: Boolean = true): Double {
         var sum = 0.0
         var seconds = 0.0
         for (s in segments) {
@@ -43,7 +50,7 @@ object StatsCalculator {
             val step = p.stepMs / 1000.0
             for (i in 1 until p.size) {
                 if (p.moving[i] == 0 && p.moving[i - 1] == 0) continue
-                val a = if (p.sensed(i) && p.sensed(i - 1)) (p.sacc[i] + p.sacc[i - 1]) / 2.0
+                val a = if (useSensors && p.sensed(i) && p.sensed(i - 1)) (p.sacc[i] + p.sacc[i - 1]) / 2.0
                 else (p.dist[i] - p.dist[i - 1]) / step / step
                 sum += a * a * step
                 seconds += step
@@ -53,8 +60,16 @@ object StatsCalculator {
         return ((rms - CALM_RMS) / (ROUGH_RMS - CALM_RMS)).coerceIn(0.0, 1.0)
     }
 
-    fun compute(segments: List<Segment>): TripStats {
+    /**
+     * @param vehicle what the trip was made in: its speed bands and hard-event thresholds. On a
+     *   two-wheeler the phone's motion sensors are not trusted (it leans with the bike, the engine
+     *   shakes it), so nothing is taken from them; a bicycle never reports "hard acceleration".
+     */
+    fun compute(segments: List<Segment>, vehicle: Vehicle = Vehicle.DEFAULT): TripStats {
         require(segments.isNotEmpty())
+        val kind = vehicle.kind
+        val bandsKmh = kind.bandsKmh
+        val useSensors = !kind.twoWheeler
         val segs = segments.sortedBy { it.start }
         var distance = 0.0
         var moving = 0L
@@ -69,7 +84,7 @@ object StatsCalculator {
         var brakePeak = 0f
         var accelPeak = 0f
         var accels = 0
-        val bands = LongArray(BANDS_KMH.size + 1)
+        val bands = LongArray(bandsKmh.size + 1)
         val cruise = LongArray(400 / CRUISE_STEP_KMH)
         val stops = ArrayList<Stop>()
         var nightMs = 0L
@@ -85,7 +100,7 @@ object StatsCalculator {
                 maxSpeed = max(maxSpeed, p.vmax[i])
                 if (p.moving[i] > 0) {
                     val kmh = p.speed(i) * 3.6f
-                    bands[BANDS_KMH.indexOfFirst { kmh < it }.let { if (it < 0) BANDS_KMH.size else it }] += p.moving[i].toLong()
+                    bands[bandsKmh.indexOfFirst { kmh < it }.let { if (it < 0) bandsKmh.size else it }] += p.moving[i].toLong()
                     if (kmh >= CRUISE_FROM_KMH) cruise[(kmh / CRUISE_STEP_KMH).toInt().coerceAtMost(cruise.size - 1)] += p.moving[i].toLong()
                 }
             }
@@ -104,7 +119,12 @@ object StatsCalculator {
                 else if (ref - a >= threshold) { loss += ref - a; ref = a }
             }
 
-            for (e in seg.data.events) if (e.brake) { brakes++; brakePeak = max(brakePeak, e.peak) } else { accels++; accelPeak = max(accelPeak, e.peak) }
+            for (e in seg.data.events) {
+                // Events were found with the thresholds of the vehicle at the time; a stricter one
+                // now (another vehicle, lower sensitivity) leaves out the milder ones.
+                if (!counts(e.brake, e.peak, vehicle)) continue
+                if (e.brake) { brakes++; brakePeak = max(brakePeak, e.peak) } else { accels++; accelPeak = max(accelPeak, e.peak) }
+            }
 
             // Idle stops: standing still with the car on, between two stretches of driving.
             val still = { i: Int -> p.moving[i] < p.stepMs / 5 }
@@ -154,7 +174,7 @@ object StatsCalculator {
         val turns = ArrayList<Float>()
         for (seg in segs) {
             val p = seg.data.profile
-            if (!p.hasSensors) continue
+            if (!p.hasSensors || !useSensors) continue
             for (i in 0 until p.size) {
                 if (!p.sensed(i)) continue
                 sensedMs += min(p.moving[i], p.sensorMs[i])
@@ -170,7 +190,8 @@ object StatsCalculator {
 
         val events = brakes + accels
         val per10km = events / max(1.0, distance / 1000.0) * 10
-        val fluidity = (100 - 55 * roughness(segs) - min(45.0, 9 * per10km)).roundToInt().coerceIn(0, 100)
+        val fluidity = (100 - 55 * roughness(segs, useSensors) - min(45.0, 9 * per10km)).roundToInt().coerceIn(0, 100)
+        val lean = if (kind.twoWheeler) segs.mapNotNull { it.data.lean }.maxOrNull() ?: Float.NaN else Float.NaN
 
         return TripStats(
             start = segs.first().start,
@@ -196,6 +217,8 @@ object StatsCalculator {
             cornering = cornering,
             sensorShare = if (moving > 0) (sensedMs.toFloat() / moving).coerceAtMost(1f) else 0f,
             shape = RouteShape.of(segs.map { it.data.route.lat to it.data.route.lon }, distance),
+            lean = lean,
+            kind = kind,
         )
     }
 

@@ -32,7 +32,7 @@ class AppContainer(val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings = SettingsStore(app, scope)
     val db = HejjeDb.create(app)
-    val trips = TripRepository(db)
+    val trips = TripRepository(db) { settings.current.vehicles }
     val notifier = Notifier(app)
 
     /** Identifies the app to map-tile and place-name servers, as their usage policies ask. */

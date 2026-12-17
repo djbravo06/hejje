@@ -39,10 +39,25 @@ class TripFinalizer(
     /** Told when the car is parked after a saved drive (for food and coffee stops). */
     var afterParked: (suspend (parkedAt: Long) -> Unit)? = null
 
-    suspend fun finalize(session: String, start: Long, end: Long): Long? = withContext(Dispatchers.Default) {
+    /** A recording that never got going (a vehicle's Bluetooth connected, nobody drove): nothing is kept. */
+    suspend fun discard(session: String) = withContext(Dispatchers.Default) {
+        rawDao.delete(session)
+        obd?.delete(session)
+        HejjeWidget.refresh(context)
+    }
+
+    /**
+     * @param vehicleId the garage vehicle it was made in (null: the one used last).
+     * @param passenger someone else drove: the trip is kept, the parked spot does not move.
+     */
+    suspend fun finalize(session: String, start: Long, end: Long, vehicleId: Long? = null, passenger: Boolean = false): Long? = withContext(Dispatchers.Default) {
         val raw = rawDao.points(session).map(RawBuffer::toRaw)
         val s = settings.current
-        val processed = TripProcessor.process(raw, start, end, ProcessorConfig(s.brakeThreshold, s.accelThreshold))
+        val vehicle = s.vehicle(vehicleId ?: s.lastVehicleId)
+        val processed = TripProcessor.process(
+            raw, start, end,
+            ProcessorConfig(vehicle.brakeThreshold, vehicle.accelThreshold, useSensors = !vehicle.kind.twoWheeler),
+        )
         if (processed == null) {
             log?.add(LogKind.NO_GPS)
             rawDao.delete(session)
@@ -53,7 +68,7 @@ class TripFinalizer(
             return@withContext null
         }
         val segment = withObd(processed, session, s)
-        val tripId = trips.addRecording(segment, s.mergeGapMs, s.minTripM)
+        val tripId = trips.addRecording(segment, s.mergeGapMs, s.minTripM, vehicle.id, passenger)
         val distance = segment.data.profile.dist.sum().toDouble().roundToLong().toString()
         when {
             tripId == null -> log?.add(LogKind.TRIP_SHORT, distance)
@@ -61,14 +76,15 @@ class TripFinalizer(
             else -> log?.add(LogKind.TRIP_SAVED, distance, tripId)
         }
         if (tripId != null) {
-            val share = StatsCalculator.compute(listOf(segment)).sensorShare
+            val share = StatsCalculator.compute(listOf(segment), vehicle).sensorShare
             log?.add(LogKind.SENSORS, (share * 100).roundToInt().toString(), tripId)
         }
         rawDao.delete(session) // only after the trip is safely stored
         obd?.delete(session)
         val route = segment.data.route
-        if (route.size > 0) {
-            settings.update { it.copy(parkedLat = route.lat.last(), parkedLon = route.lon.last(), parkedAt = end) }
+        // A passenger did not park anything.
+        if (route.size > 0 && !passenger) {
+            settings.update { it.copy(parkedLat = route.lat.last(), parkedLon = route.lon.last(), parkedAt = end, lastVehicleId = vehicle.id) }
             runCatching { afterParked?.invoke(end) }
         }
         if (tripId != null) {
@@ -92,7 +108,7 @@ class TripFinalizer(
         )
             ?: return segment
         val d = segment.data
-        return Segment(segment.start, segment.end, SegmentData(d.route, d.profile, d.events, d.baro, track))
+        return Segment(segment.start, segment.end, SegmentData(d.route, d.profile, d.events, d.baro, track, d.lean))
     }
 
     /** Home <-> Work trips become "Commute", and a place's own tag goes on trips that end there. */

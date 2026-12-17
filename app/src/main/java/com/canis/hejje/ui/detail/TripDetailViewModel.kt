@@ -132,8 +132,8 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
      * colours were switched between fixed and learned).
      */
     private val loaded = combine(
-        item.distinctUntilChangedBy { t -> t?.trip?.let { listOf(it.startTime, it.endTime, it.distanceM, it.segmentCount) } },
-        container.settings.data.map { listOf(it.maxRpm, it.fuelLearned, it.fuelGreen, it.fuelRed) }.distinctUntilChanged(),
+        item.distinctUntilChangedBy { t -> t?.trip?.let { listOf(it.startTime, it.endTime, it.distanceM, it.segmentCount, it.vehicleId, it.passenger) } },
+        container.settings.data.map { listOf(it.maxRpm, it.fuelLearned, it.fuelGreen, it.fuelRed, it.vehicles) }.distinctUntilChanged(),
     ) { t, s -> t to s }
         .mapLatest { (t, s) ->
             val maxRpm = s[0] as Int
@@ -146,7 +146,9 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
                 // the green and red set in Settings until then, and when auto-adjust is off.
                 val fuelScale = (if (learn && unit != null) trips.learnedFuelScale(unit) else null) ?: chosen
                 val (previous, next) = trips.neighbours(tripId)
-                val stats = if (segments.isEmpty()) null else StatsCalculator.compute(segments)
+                // The trip's own vehicle decides its speed bands and which hard events count.
+                val vehicle = trips.vehicleOf(t.trip.vehicleId)
+                val stats = if (segments.isEmpty()) null else StatsCalculator.compute(segments, vehicle)
                 Loaded(
                     segments, stats, ChartSeries.of(segments), previous, next, if (stats == null) emptyList() else Timeline.of(segments, stats.stops),
                     com.canis.hejje.obd.ObdStats.compute(segments, com.canis.hejje.obd.RpmLimit.of(maxRpm)),
@@ -179,6 +181,11 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetailState())
 
     fun setTag(name: String, on: Boolean) = viewModelScope.launch { trips.setTag(tripId, name, on) }
+
+    /** Which vehicle the trip was in, and whether you were a passenger: the stats are worked out again. */
+    fun setVehicle(vehicleId: Long, passenger: Boolean) = container.scope.launch {
+        runCatching { trips.setVehicle(tripId, vehicleId, passenger) }
+    }
 
     /**
      * Saves the note in the app's scope, so leaving the trip does not cancel the write. Writes run

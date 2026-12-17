@@ -1,5 +1,6 @@
 package com.canis.hejje.recording
 
+import com.canis.hejje.domain.Garage
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -40,10 +41,11 @@ object Health {
         items += HealthItem(HealthId.LOCATION_ON, locationOn(context))
         items += HealthItem(HealthId.BLUETOOTH_PERMISSION, CarBluetooth.hasPermission(context))
         items += HealthItem(HealthId.BLUETOOTH_ON, CarBluetooth.isOn(context))
-        items += HealthItem(HealthId.CAR, s.carAddress != null)
+        val devices = Garage.addresses(Garage.active(s.vehicles))
+        items += HealthItem(HealthId.CAR, devices.isNotEmpty())
         items += HealthItem(HealthId.BATTERY, batteryExempt(context))
         if (CarBluetooth.supportsLink(context)) {
-            items += HealthItem(HealthId.LINK, CarBluetooth.isLinked(context, s.carAddress), required = false)
+            items += HealthItem(HealthId.LINK, devices.isNotEmpty() && devices.all { CarBluetooth.isLinked(context, it) }, required = false)
         }
         items += HealthItem(HealthId.AUTO_RECORD, s.autoRecord)
         items += HealthItem(HealthId.NOTIFICATIONS, notificationsOn(context), required = false)
