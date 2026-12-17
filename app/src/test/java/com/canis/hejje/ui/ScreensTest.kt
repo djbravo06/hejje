@@ -291,8 +291,11 @@ class ScreensTest {
         runBlocking { app.container.settings.update { it.copy(obdEnabled = true, fuelLearned = true) } }
         await("This week")
         rule.onNodeWithText("Settings").performClick()
-        await("Places and privacy")
-        rule.onNodeWithText("Display").performClick()
+        // Each car has its own fuel colours, on its page in the Garage.
+        await("Garage")
+        rule.onNodeWithText("Garage").performClick()
+        await("My car")
+        rule.onNodeWithText("My car").performClick()
         scrollTo("Fuel colour red")
         // Auto-adjust is on: the values set by hand say when they apply.
         rule.onNodeWithText("25 km/L and better · when auto-adjust is off").assertIsDisplayed()
@@ -301,8 +304,8 @@ class ScreensTest {
         rule.onNodeWithText("Fuel colour green").performClick()
         await("25 km/L (default)")
         rule.onNodeWithText("30 km/L").performScrollTo().performClick()
-        rule.waitUntil(5_000) { app.container.settings.data.value.fuelGreen == 30 }
-        val s = app.container.settings.data.value
+        rule.waitUntil(5_000) { app.container.settings.data.value.car(1).fuelGreen == 30 }
+        val s = app.container.settings.data.value.car(1)
         assertEquals(7, s.fuelRed)
         assertEquals(false, s.fuelLearned)
         rule.mainClock.advanceTimeBy(1_000)

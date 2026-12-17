@@ -144,6 +144,9 @@ class GithubBackup(
     private val backup: BackupManager,
     private val vault: TokenVault = KeystoreVault(),
     private val base: String = "https://api.github.com",
+    private val chunk: Int = CHUNK,
+    private val maxPerRun: Int = MAX_PER_RUN,
+    private val paceMs: Long = PACE_MS,
 ) {
     data class Config(
         val repo: String = "",
@@ -281,13 +284,13 @@ class GithubBackup(
         // Trips deleted on the phone leave the backup too (their history stays in the repository).
         val gone = remote.keys.filter { it.startsWith(DIR + BackupManager.TRIPS_DIR) && it !in local }
         if (toSend.isEmpty() && gone.isEmpty()) return Synced(0, 0, 0, trips)
-        val now = toSend.take(MAX_PER_RUN)
+        val now = toSend.take(maxPerRun)
         // A big backup is paced: GitHub limits how many files may be created per minute.
-        val pace = if (toSend.size > CHUNK) PACE_MS else 0L
+        val pace = if (toSend.size > chunk) paceMs else 0L
         var added = 0
         var changed = 0
         var removed = 0
-        for ((index, part) in now.chunked(CHUNK).ifEmpty { listOf(emptyList()) }.withIndex()) {
+        for ((index, part) in now.chunked(chunk).ifEmpty { listOf(emptyList()) }.withIndex()) {
             val items = ArrayList<JsonObject>()
             var a = 0
             var c = 0

@@ -17,6 +17,8 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import com.canis.hejje.HejjeApp
 import com.canis.hejje.MainActivity
 import com.canis.hejje.domain.DriveSim
+import com.canis.hejje.domain.VehicleKind
+import com.canis.hejje.domain.Vehicle
 import com.canis.hejje.domain.HejjeJson
 import com.canis.hejje.domain.Segment
 import com.canis.hejje.domain.SegmentData
@@ -29,6 +31,7 @@ import com.canis.hejje.obd.ObdStatus
 import com.canis.hejje.obd.ObdTrack
 import com.canis.hejje.obd.Pid
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -140,7 +143,8 @@ class ObdScreensTest {
         rule.onNodeWithText("Settings").performClick()
         await("Car data (OBD)")
         rule.onNodeWithText("Car data (OBD)").performClick()
-        scrollTo("Speed from OBD")
+        // The adapter, and the car that uses it.
+        await("Used by My car")
         shot("obd-settings")
         rule.onNodeWithText("Check again").performClick()
         await("Checking OBDII")
@@ -178,11 +182,63 @@ class ObdScreensTest {
         await("This week")
         rule.onNodeWithText("Settings").performClick()
         await("Car data (OBD)")
-        rule.onNodeWithText("Car data (OBD)").performClick()
+        // The highest RPM is the car's own: on its page in the Garage.
+        rule.onNodeWithText("Garage").performClick()
+        await("My car")
+        rule.onNodeWithText("My car").performClick()
         scrollTo("Highest RPM")
         await("5,500 rpm · readings over 6,050 are adapter errors and are left out")
         shot("obd-settings-max-rpm")
     }
+
+    @org.junit.After fun resetCars() = runBlocking { app.container.settings.update { it.copy(vehiclesJson = null, obdAdaptersJson = null) } }
+
+    @Test fun twoAdapters_carsShareOneOrHaveTheirOwn_withTheirOwnEngine() {
+        runBlocking {
+            val c = app.container
+            val first = c.settings.current.adapters.single()
+            val profile = first.profile()!!
+            // A second adapter, added for Dad's car; the Swift shares the first with My car.
+            c.settings.update { it.withVehicle(Vehicle(2, "Dad's car", VehicleKind.CAR)).withVehicle(Vehicle(3, "Swift", VehicleKind.CAR)) }
+            val vlink = c.obd.use("11:22:33:44:55:66", "Vlink", com.canis.hejje.obd.ObdTransport.BLE, profile, forVehicle = 2)
+            c.settings.update { it.withVehicle(3) { v -> v.copy(fuelType = FuelType.DIESEL.ordinal, maxRpm = 4_500, cylinders = 3) } }
+            val s = c.settings.current
+            assertEquals(2, s.adapters.size)
+            assertEquals(first.id, s.adapterFor(1)?.id)
+            assertEquals(first.id, s.adapterFor(3)?.id)
+            assertEquals(vlink, s.adapterFor(2)?.id)
+            // Each car keeps its own engine; what a car has not set is what was set before.
+            assertEquals(FuelType.DIESEL, s.car(3).fuel)
+            assertEquals(4_500, s.car(3).maxRpm)
+            assertEquals(FuelType.PETROL, s.car(1).fuel)
+            assertEquals(0.97f, s.car(1).speedScale)
+        }
+        await("This week")
+        rule.onNodeWithText("Settings").performClick()
+        await("Car data (OBD)")
+        rule.onNodeWithText("Car data (OBD)").performClick()
+        await("Used by My car, Swift")
+        await("Used by Dad's car")
+        shot("obd-adapters")
+        back()
+        await("Garage")
+        rule.onNodeWithText("Garage").performClick()
+        await("Swift")
+        rule.onNodeWithText("Swift").performClick()
+        scrollTo("Fuel colour red")
+        await("OBDII · shared with My car")
+        await("Diesel")
+        shot("obd-car-engine")
+
+        // Removing the first adapter leaves its cars without one; Dad's car keeps its own.
+        runBlocking { app.container.obd.forget(app.container.settings.current.adapters.first().id) }
+        val s = app.container.settings.current
+        assertEquals(null, s.adapterFor(1))
+        assertEquals(null, s.adapterFor(3))
+        assertEquals("Vlink", s.adapterFor(2)?.name)
+    }
+
+    private fun back() = rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
     @Test fun liveCluster_withEngineTiles_andLostBanner() = live("obd-live")
 
