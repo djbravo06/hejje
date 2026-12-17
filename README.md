@@ -17,9 +17,14 @@
 ## What it does
 
 **Records by itself**
-- Starts when your phone connects to the car's Bluetooth and stops when it disconnects.
+- Starts when your phone connects to a vehicle's Bluetooth and stops when it disconnects, or after standing still for a while (15 minutes by default, set per vehicle).
 - Works with the phone in your pocket and the app closed.
 - Prefer to tap? Use the Start button or the "Record drive" Quick Settings tile.
+
+**Cars, motorbikes, scooters and bicycles**
+- A Garage in Settings: add any number of vehicles, each with its own Bluetooth devices (car audio, a helmet headset), how its drives start and end, and its braking sensitivity.
+- Each trip shows its vehicle; change it, or mark that you were a passenger, from the trip page or while recording.
+- On two-wheelers the figures that can only be estimated say so: lean in turns and braking force are marked ≈, and a bicycle counts only hard braking.
 
 **Feels like a dashboard**
 - A calm drive card while you drive: one big speed figure, distance and time, and one line for what matters now (next stop, or an engine warning only when something is wrong).

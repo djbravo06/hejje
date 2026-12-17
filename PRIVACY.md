@@ -12,8 +12,10 @@ no cloud storage, no analytics, no advertising and no tracking.
   route and work out distance, speed and other trip statistics.
 - **Motion sensor readings** (accelerometer, gyroscope, gravity, barometer) while a drive is
   recorded, used to measure speed, braking, acceleration and turns more accurately.
-- **Your car's Bluetooth name and address**, which you choose in Settings, so recording can start
-  and stop when your phone connects to and disconnects from the car.
+- **Your vehicles** as you set them up in Settings › Garage: their names, types, and the Bluetooth
+  names and addresses you choose for each (car audio, a helmet headset), so recording can start and
+  stop when your phone connects to and disconnects from them. Each trip records which vehicle it was
+  in and whether you were a passenger.
 - **Readings from an OBD adapter**, only if you turn "Use an OBD adapter" on in Settings (it is off
   by default): the car's speed, engine speed, coolant and intake temperature, engine load, throttle,
   air flow, fuel level, battery voltage, the check-engine lamp and stored fault codes, the adapter's

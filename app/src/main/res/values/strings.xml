@@ -373,14 +373,12 @@
 
     <!-- Settings -->
     <string name="settings_recording">Recording</string>
-    <string name="settings_car">Car Bluetooth device</string>
     <string name="settings_recording_summary">Car device, auto-record, GPS, recording health</string>
     <string name="settings_obd_summary">Adapter, speed source, fuel and engine</string>
     <string name="settings_display_summary">Units, theme, route colours, map storage</string>
     <string name="settings_privacy_summary">Places, hidden areas, place names</string>
     <string name="settings_notifications_summary">Trip summary, stop reminders</string>
     <string name="settings_backup_summary">Export, automatic and GitHub backup, delete all</string>
-    <string name="settings_car_none">Not chosen yet</string>
     <string name="settings_auto_record">Record automatically</string>
     <string name="settings_location_prompts">Location reminders</string>
     <string name="settings_location_prompts_summary">If Location is off when a drive starts, offer to turn it on, and off again afterwards</string>
@@ -463,16 +461,7 @@
     <string name="settings_version">Version %1$s</string>
 
     <!-- Car -->
-    <string name="car_intro">Choose your car from the Bluetooth devices paired with this phone. Recording starts when the phone connects to it and stops when it disconnects.</string>
-    <string name="car_need_permission">Allow access to nearby devices so the app can see when your car connects.</string>
     <string name="car_none_paired">No paired devices found. Pair your phone with the car in Android’s Bluetooth settings first.</string>
-    <string name="car_link_title">Make auto-start more reliable</string>
-    <string name="car_link_text">Link the car as a companion device so Android wakes the app the moment it connects. Do this in the car with the engine on.</string>
-    <string name="car_link_action">Link now</string>
-    <string name="car_link_failed">The car was not found nearby. Try again in the car with the engine on. Auto-recording still works without the link.</string>
-    <string name="car_linked_title">Car linked</string>
-    <string name="car_linked_text">Android tells the app directly when this car connects.</string>
-    <string name="car_forget">Forget this car</string>
 
     <!-- Recording health -->
     <string name="health_all_good">Everything needed for automatic recording is in place.</string>
@@ -918,7 +907,6 @@
     <string name="vehicle_end_still_value">After %1$d min without moving</string>
     <string name="vehicle_end_still_never">Never</string>
     <string name="vehicle_end_still_note">Walking pace does not count as moving, so walking away after parking ends the drive where you parked. A few minutes before, a notification lets you keep recording.</string>
-    <string name="vehicle_minutes">%1$d min</string>
     <string name="vehicle_obd">Use the OBD adapter</string>
     <string name="vehicle_obd_summary">Connect it on this car\'s drives</string>
     <string name="vehicle_archive">Archive</string>
@@ -933,13 +921,11 @@
     <string name="vehicle_choose">Vehicle</string>
     <string name="passenger">Passenger</string>
     <string name="passenger_toggle">I was a passenger</string>
-    <string name="passenger_live">I\'m a passenger</string>
     <string name="passenger_note">Kept for the map and places; left out of driving style and Insights.</string>
     <string name="vehicle_of">%1$s · %2$s</string>
     <string name="vehicle_check">%1$s at %2$s? Check the vehicle.</string>
     <string name="action_change">Change</string>
     <string name="filter_my_vehicles">My vehicles</string>
-    <string name="filter_vehicle">Vehicle</string>
     <string name="filter_any_vehicle">Any vehicle</string>
     <!-- Honest figures -->
     <string name="stat_lean">Lean in turns</string>
@@ -948,7 +934,7 @@
     <string name="stat_hard_value_approx">%1$d · up to ≈ %2$s g</string>
     <string name="detail_two_wheeler_note">Measured with GPS only. On a two-wheeler the phone leans with it and the engine shakes it, so its motion sensors are not used. The g figures are approximate.</string>
     <string name="detail_bicycle_note">Measured with GPS. On a bicycle only hard braking is counted; the g figures are approximate.</string>
-    <string name="fluidity_approx">%1$d / 100 · approximate</string>
+    <string name="fluidity_approx">≈ %1$d / 100</string>
     <string name="not_measured">Not measured</string>
     <string name="detail_passenger">You were a passenger: driving style is not shown.</string>
 </resources>

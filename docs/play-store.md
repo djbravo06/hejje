@@ -14,8 +14,8 @@ GitHub release), and the privacy policy is published.
 
 **Full description**:
 
-> Hejje Guruthu records your drives by itself. Pair it with your car's Bluetooth once, and every
-> trip is saved the moment you drive off: no buttons, no accounts.
+> Hejje Guruthu records your drives by itself. Pair it with your car's or bike's Bluetooth once,
+> and every trip is saved the moment you drive off: no buttons, no accounts.
 >
 > SEE EVERY DRIVE
 > • Your route on the map, coloured by speed
@@ -115,9 +115,9 @@ whether data is processed ephemerally, because the third-party services may keep
 
 **Location in the background** (Policy → App content → Sensitive permissions):
 
-> Hejje Guruthu records drives automatically. When the phone connects to the user's car over
-> Bluetooth, the app starts recording the trip's route in the background, and stops when the car
-> disconnects, so the user never has to open the app. Location is used only while a drive is
+> Hejje Guruthu records drives automatically. When the phone connects to the user's car or bike
+> over Bluetooth, the app starts recording the trip's route in the background, and stops when the
+> vehicle disconnects or after it has stood still for a set time, so the user never has to open the app. Location is used only while a drive is
 > recorded; a notification is shown the whole time. Without background location, trips would be
 > missed whenever the app is not on screen, which is nearly always while driving.
 
