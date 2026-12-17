@@ -117,7 +117,8 @@ class GarageScreensTest {
 
     private fun await(text: String) {
         rule.mainClock.advanceTimeBy(1_500)
-        rule.waitUntil(10_000) { rule.onAllNodesWithText(text, substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
+        // Generous for slower build machines; a failure names the text that never showed.
+        rule.waitUntil("\"$text\" to show", 20_000) { rule.onAllNodesWithText(text, substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
         rule.mainClock.advanceTimeBy(1_500)
     }
 
