@@ -81,7 +81,8 @@ fun GithubBackupScreen(onBack: () -> Unit) {
         GithubBackup.Reason.RATE_LIMIT to stringResource(R.string.github_rate_limit),
     )
     val frequencies = BackupFrequency.entries.map { it to stringResource(frequencyLabel(it)) }
-    val partText = stringResource(R.string.github_partial)
+    val res = androidx.compose.ui.platform.LocalResources.current
+    fun partText(n: Int) = res.getQuantityString(R.plurals.github_partial, n, n)
     val okText = stringResource(R.string.github_connected, repo)
     val upToDate = stringResource(R.string.github_up_to_date)
     val backedUp = stringResource(R.string.github_backed_up)
@@ -150,12 +151,13 @@ fun GithubBackupScreen(onBack: () -> Unit) {
                     when {
                         status.at == 0L -> stringResource(R.string.github_never)
                         status.ok -> stringResource(R.string.github_last, f.relative(status.at, System.currentTimeMillis()), status.trips) +
-                            (left?.let { " · " + String.format(partText, it) } ?: "")
+                            (left?.let { " · " + partText(it) } ?: "")
                         else -> stringResource(R.string.github_last_failed, reasonOf(status.message))
                     },
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                SettingRow(stringResource(R.string.backup_how_often), stringResource(frequencyLabel(config.frequency)), modifier = Modifier.padding(top = 6.dp), inset = 0.dp) {
+                Spacer(Modifier.height(6.dp))
+                SettingRow(stringResource(R.string.backup_how_often), stringResource(frequencyLabel(config.frequency)), inset = 0.dp) {
                     pickFrequency = true
                 }
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -166,7 +168,7 @@ fun GithubBackupScreen(onBack: () -> Unit) {
                                 val s = github.sync()
                                 if (s.left > 0) github.scheduleNext()
                                 when {
-                                    s.left > 0 -> backedUp + " " + String.format(partText, s.left)
+                                    s.left > 0 -> backedUp + " " + partText(s.left)
                                     s.added + s.changed + s.removed == 0 -> upToDate
                                     else -> backedUp
                                 }

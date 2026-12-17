@@ -39,12 +39,11 @@ fun SettingRow(
     summary: String? = null,
     chevron: Boolean = false,
     enabled: Boolean = true,
-    modifier: Modifier = Modifier,
     inset: androidx.compose.ui.unit.Dp = ScreenPadding,
     onClick: () -> Unit,
 ) {
     Row(
-        modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).heightIn(min = 60.dp)
+        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).heightIn(min = 60.dp)
             .padding(horizontal = inset, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

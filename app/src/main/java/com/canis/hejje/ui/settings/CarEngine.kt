@@ -63,7 +63,7 @@ fun CarEngineSection(v: Vehicle, s: SettingsData, miles: Boolean, distanceUnit: 
             (adapter?.name ?: stringResource(R.string.vehicle_adapter_none)) +
                 if (others.isNotEmpty()) " · " + stringResource(R.string.vehicle_adapter_shared, others.joinToString(", ")) else "",
         ) { picker = EnginePicker.ADAPTER }
-        SettingRow(stringResource(R.string.obd_fuel), stringResource(fuelLabel(car.fuel))) { picker = EnginePicker.FUEL }
+        SettingRow(stringResource(R.string.obd_fuel), stringResource(R.string.obd_fuel_summary, stringResource(fuelLabel(car.fuel)))) { picker = EnginePicker.FUEL }
         // Only cars without an air flow sensor (or the engine's own fuel rate) need the engine size.
         if (profile == null || !profile.has(Pid.MAF) && !profile.has(Pid.FUEL_RATE)) {
             SettingRow(stringResource(R.string.obd_engine), stringResource(R.string.obd_engine_summary, car.engineCc)) { picker = EnginePicker.ENGINE }

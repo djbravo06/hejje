@@ -348,7 +348,10 @@
     <string name="github_last">Last backup %1$s · trips: %2$d</string>
     <string name="github_last_failed">Last backup failed: %1$s</string>
     <string name="github_rate_limit">GitHub asked to slow down. The backup carries on in about an hour.</string>
-    <string name="github_partial">%1$d files left, sent in about an hour (GitHub limits big uploads)</string>
+    <plurals name="github_partial">
+        <item quantity="one">%1$d file left, sent in about an hour (GitHub limits big uploads)</item>
+        <item quantity="other">%1$d files left, sent in about an hour (GitHub limits big uploads)</item>
+    </plurals>
     <string name="backup_how_often">How often</string>
     <string name="backup_after_trip">After each trip</string>
     <string name="backup_daily">Daily</string>
@@ -673,7 +676,6 @@
     <string name="obd_checked">Checked</string>
     <string name="obd_last_checked">Last checked %1$s</string>
     <string name="obd_check_again">Check again</string>
-    <string name="obd_change">Change adapter</string>
     <string name="obd_auto">Connect automatically</string>
     <string name="obd_auto_summary">When the car\'s Bluetooth connects, find this adapter and connect</string>
     <string name="obd_fuel">Fuel</string>
