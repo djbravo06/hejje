@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -156,7 +157,11 @@ fun TripsScreen(onTrip: (Long) -> Unit, onParked: () -> Unit, onSearch: () -> Un
             }
         }
         val today = LocalDate.now()
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        // The tag marks a fully loaded list, so screen tests can wait for it before moving on.
+        LazyColumn(
+            Modifier.fillMaxSize().then(if (state.loading) Modifier else Modifier.testTag(TRIPS_READY)),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
             item(key = "summary") {
                 InstrumentCluster(
                     week = state.week, settings = state.settings, live = live, f = f, parkedPlace = state.parkedPlace,
@@ -283,3 +288,5 @@ fun TripCard(item: TripWithTags, f: Formatter, modifier: Modifier = Modifier, fu
     }
 }
 
+/** Test tag on the trip list once it has loaded. */
+internal const val TRIPS_READY = "trips-ready"

@@ -119,6 +119,15 @@ class ScreensTest {
     }
 
     /** Waits until [text] is on screen (also lets the splash fade and transitions finish). */
+    /** Waits for the Trips tab with its list fully loaded, so taps and navigation don't race the list. */
+    private fun awaitTrips() {
+        await("This week")
+        rule.waitUntil("the trip list to load", 20_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag(com.canis.hejje.ui.trips.TRIPS_READY)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+    }
+
     private fun await(text: String) {
         rule.mainClock.advanceTimeBy(1_500)
         rule.waitUntil(10_000) { rule.onAllNodesWithText(text, substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
@@ -138,7 +147,7 @@ class ScreensTest {
     }
 
     @Test fun tripsList_showsSummaryAndGroupedTrips() {
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("This week", substring = true, ignoreCase = true).assertIsDisplayed()
         rule.onNodeWithText(newestDay()).assertIsDisplayed()
         rule.onNodeWithText("Parked", substring = true).assertIsDisplayed()
@@ -147,13 +156,13 @@ class ScreensTest {
     }
 
     @Test @Config(qualifiers = "+night") fun tripsList_dark() {
-        await("This week")
+        awaitTrips()
         shot("trips-dark")
     }
 
     /** A small phone with large text (130%): where layouts clip or wrap badly first. */
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f) fun smallPhone_largeText_staysTidy() {
-        await("This week")
+        awaitTrips()
         shot("small-trips")
         rule.onAllNodesWithText("Home", substring = true).onFirst().performClick()
         await("Distance")
@@ -161,7 +170,7 @@ class ScreensTest {
         scrollTo("Timeline")
         shot("small-timeline")
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Insights").performClick()
         await("Per trip")
         shot("small-insights")
@@ -170,7 +179,7 @@ class ScreensTest {
         shot("small-settings")
         // The live cluster, recording.
         rule.onNodeWithText("Trips").performClick()
-        await("This week")
+        awaitTrips()
         val controller = app.container.controller
         rule.runOnUiThread { controller.manualStart() }
         val sim = DriveSim(t = System.currentTimeMillis(), lat = 13.05, lon = 77.7).apply { heading = 30.0 }.drive(60, 14f)
@@ -181,7 +190,7 @@ class ScreensTest {
     }
 
     @Test fun tripNote_typedThenBackAtOnce_isSaved() {
-        await("This week")
+        awaitTrips()
         rule.onAllNodesWithText("Home → Indiranagar").onFirst().performClick()
         await("Distance")
         scrollTo("Add a note")
@@ -194,7 +203,7 @@ class ScreensTest {
     }
 
     @Test fun tripDetail_showsStats_andEditsCanBeUndone() {
-        await("This week")
+        awaitTrips()
         rule.onAllNodesWithText("Home → Indiranagar").onFirst().performClick()
         await("Distance")
         shot("detail-light-1")
@@ -230,7 +239,7 @@ class ScreensTest {
     }
 
     @Test @Config(qualifiers = "+night") fun tripDetail_dark() {
-        await("This week")
+        awaitTrips()
         rule.onAllNodesWithText("Home → MG Road").onFirst().performClick()
         await("Distance")
         shot("detail-dark-1")
@@ -242,7 +251,7 @@ class ScreensTest {
     }
 
     @Test fun insights_showsTotalsCalendarAndTags() {
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Insights").performClick()
         await("Per trip")
         shot("insights-light-1")
@@ -263,14 +272,14 @@ class ScreensTest {
     }
 
     @Test @Config(qualifiers = "+night") fun insights_dark() {
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Insights").performClick()
         await("Per trip")
         shot("insights-dark")
     }
 
     @Test fun settings_andRecordingHealth() {
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Settings").performClick()
         await("Places and privacy")
         shot("settings-light-1")
@@ -289,7 +298,7 @@ class ScreensTest {
 
     @Test fun settings_fuelColours_pickingAValueTurnsAutoAdjustOff() {
         runBlocking { app.container.settings.update { it.copy(obdEnabled = true, fuelLearned = true) } }
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Settings").performClick()
         // Each car has its own fuel colours, on its page in the Garage.
         await("Garage")
@@ -314,7 +323,7 @@ class ScreensTest {
     }
 
     @Test fun places_listAndEditor() {
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Settings").performClick()
         await("Places and privacy")
         rule.onNodeWithText("Places and privacy").performClick()
@@ -328,7 +337,7 @@ class ScreensTest {
     }
 
     @Test fun stretch_comparesEveryDriveBetweenTwoPoints() {
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Insights").performClick()
         await("Per trip")
         // New segments start from the Segments section at the end of Insights.
@@ -374,7 +383,7 @@ class ScreensTest {
 
     /** The Trips card grows into the live cluster, and its trip odometer counts the drive straight away. */
     private fun liveCluster(name: String) {
-        await("This week")
+        awaitTrips()
         val controller = app.container.controller
         app.container.food.showNext(NextStop("Café Coffee Day, Hosur Road Highway Outlet", "coffee", 4_200.0, 0.0))
         rule.runOnUiThread { controller.manualStart() }
@@ -394,7 +403,7 @@ class ScreensTest {
     }
 
     @Test fun insights_findsSegmentsInTheDrives_andStarringOneSavesIt() {
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Insights").performClick()
         await("Per trip")
         scrollTo("New segment")
@@ -416,7 +425,7 @@ class ScreensTest {
     }
 
     @Test fun tripSearch_ranksMatches_withTypos_andSaysWhy() {
-        await("This week")
+        awaitTrips()
         rule.onNodeWithContentDescription("Search trips").performClick()
         // Before typing: the places driven to most.
         awaitAny("Places")
@@ -447,7 +456,7 @@ class ScreensTest {
     }
 
     @Test fun tripMenu_aPartAcrossAStopWithTheEngineOff_isFound() {
-        await("This week")
+        awaitTrips()
         rule.onAllNodesWithText("Home → Indiranagar").onFirst().performClick()
         await("Distance")
         rule.onNodeWithContentDescription("More options").performClick()
@@ -474,7 +483,7 @@ class ScreensTest {
     }
 
     @Test fun tripMenu_statsForAPartPickedOnTheMap() {
-        await("This week")
+        awaitTrips()
         rule.onAllNodesWithText("Home → Indiranagar").onFirst().performClick()
         await("Distance")
         rule.onNodeWithContentDescription("More options").performClick()
@@ -538,7 +547,7 @@ class ScreensTest {
     }
 
     @Test fun backGesture_looksLikeAndroidsOwn() {
-        await("This week")
+        awaitTrips()
         rule.onAllNodesWithText("Home → Indiranagar").onFirst().performClick()
         await("Distance")
         // Midway through the back swipe: the trip shrinks, with the list waiting behind it under a scrim.
@@ -552,11 +561,11 @@ class ScreensTest {
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         File("build/screens").apply { mkdirs() }.resolve("back-gesture.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        await("This week")
+        awaitTrips()
     }
 
     @Test fun parkedCar_offersNavigation() {
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Parked", substring = true).performClick()
         await("Navigate back")
         shot("parked-light")

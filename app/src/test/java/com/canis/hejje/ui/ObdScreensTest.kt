@@ -97,6 +97,15 @@ class ObdScreensTest {
         }
     }
 
+    /** Waits for the Trips tab with its list fully loaded, so taps and navigation don't race the list. */
+    private fun awaitTrips() {
+        await("This week")
+        rule.waitUntil("the trip list to load", 20_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag(com.canis.hejje.ui.trips.TRIPS_READY)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+    }
+
     private fun await(text: String) {
         rule.mainClock.advanceTimeBy(1_500)
         rule.waitUntil(10_000) { rule.onAllNodesWithText(text, substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
@@ -116,7 +125,7 @@ class ObdScreensTest {
     }
 
     @Test fun tripList_and_detail_showTheCarsFigures() {
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("L", substring = true).assertExists()
         shot("obd-trips")
         rule.onAllNodesWithText("Home → Indiranagar").onFirst().performClick()
@@ -129,7 +138,7 @@ class ObdScreensTest {
     }
 
     @Test fun insights_showIdleTimeAndTimeBySpeedAndRpm() {
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Insights").performClick()
         await("Per trip")
         rule.onNodeWithText("All").performClick()
@@ -139,7 +148,7 @@ class ObdScreensTest {
     }
 
     @Test fun settings_showsTheAdapter() {
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Settings").performClick()
         await("Car data (OBD)")
         rule.onNodeWithText("Car data (OBD)").performClick()
@@ -179,7 +188,7 @@ class ObdScreensTest {
         scrollTo("RPM readings over 6,050 were left out as adapter errors.")
         shot("obd-detail-left-out")
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Settings").performClick()
         await("Car data (OBD)")
         // The highest RPM is the car's own: on its page in the Garage.
@@ -213,7 +222,7 @@ class ObdScreensTest {
             assertEquals(FuelType.PETROL, s.car(1).fuel)
             assertEquals(0.97f, s.car(1).speedScale)
         }
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Settings").performClick()
         await("Car data (OBD)")
         rule.onNodeWithText("Car data (OBD)").performClick()
@@ -247,7 +256,7 @@ class ObdScreensTest {
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi", fontScale = 1.3f) fun liveCluster_smallPhone_largeText() = live("obd-live-small")
 
     private fun live(name: String) {
-        await("This week")
+        awaitTrips()
         // Robolectric's Bluetooth keeps state between tests, so the real connection loop is kept out:
         // the adapter's states are shown directly.
         runBlocking { app.container.settings.update { it.copy(obdAuto = false) } }

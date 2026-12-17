@@ -115,6 +115,15 @@ class GarageScreensTest {
         trips.insertTrip("p1", drive(50 * hour), "", "Whitefield, Bengaluru", "Hebbal, Bengaluru", emptyList(), vehicleId = 1, passenger = true)
     }
 
+    /** Waits for the Trips tab with its list fully loaded, so taps and navigation don't race the list. */
+    private fun awaitTrips() {
+        await("This week")
+        rule.waitUntil("the trip list to load", 20_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasTestTag(com.canis.hejje.ui.trips.TRIPS_READY)).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.waitForIdle()
+    }
+
     private fun await(text: String) {
         rule.mainClock.advanceTimeBy(1_500)
         // Generous for slower build machines; a failure names the text that never showed.
@@ -137,7 +146,7 @@ class GarageScreensTest {
     private fun back() = rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
     @Test fun garage_listsVehicles_andEachHasItsOwnSettings() {
-        await("This week")
+        awaitTrips()
         shot("garage-trips")
         rule.onNodeWithText("Settings").performClick()
         await("Garage")
@@ -183,7 +192,7 @@ class GarageScreensTest {
         scrollTo("You were a passenger")
         shot("garage-passenger-trip")
         back()
-        await("This week")
+        awaitTrips()
         rule.onNodeWithText("Insights").performClick()
         await("My vehicles")
         shot("garage-insights")
