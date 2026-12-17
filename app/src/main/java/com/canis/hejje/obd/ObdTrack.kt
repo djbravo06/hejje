@@ -206,7 +206,8 @@ data class ObdStats(
     val fuelUnit: String,
     /** Distance per unit of fuel over the windows OBD covered. */
     val economy: Float?,
-    val idleMs: Long,
+    /** Idling with the engine on; null when the car reports no RPM or no speed. */
+    val idleMs: Long?,
     val idleFuel: Float?,
     val rpmAvg: Float?,
     val rpmMax: Float?,
@@ -276,6 +277,8 @@ data class ObdStats(
             var idleFuel = 0.0
             var hasFuel = false
             var idleMs = 0L
+            var anyRpm = false
+            var anySpeed = false
             var rpmMovSum = 0.0
             var movMs = 0L
             var rpmMax = Float.NaN
@@ -294,6 +297,9 @@ data class ObdStats(
                     fuel += t.fuel[i] / 1000.0
                     idleFuel += t.idleFuel[i] / 1000.0
                     idleMs += t.idleMs[i]
+                    if (t.rpm.size != t.size || !t.rpm[i].isNaN() || !t.rpmMax[i].isNaN()) anyRpm = true
+                    // Tracks stored before speed was kept: counted as before.
+                    if (t.speed.size != t.size || !t.speed[i].isNaN()) anySpeed = true
                     if (believed(t, i)) {
                         if (!t.rpmMoving[i].isNaN()) { rpmMovSum += t.rpmMoving[i].toDouble() * t.movingMs[i]; movMs += t.movingMs[i] }
                         if (!t.rpmMax[i].isNaN()) rpmMax = if (rpmMax.isNaN()) t.rpmMax[i] else max(rpmMax, t.rpmMax[i])
@@ -331,7 +337,8 @@ data class ObdStats(
                 fuel = if (hasFuel) fuel.toFloat() else null,
                 fuelUnit = first.second.fuelUnit,
                 economy = if (hasFuel && coveredFuel > 0.01) (coveredDist / 1000.0 / coveredFuel).toFloat() else null,
-                idleMs = idleMs,
+                // Idling needs the engine (RPM) and standing still (speed): unknown without either.
+                idleMs = if (anyRpm && anySpeed) idleMs else null,
                 idleFuel = if (hasFuel) idleFuel.toFloat() else null,
                 rpmAvg = if (movMs > 0) (rpmMovSum / movMs).toFloat() else null,
                 rpmMax = rpmMax.takeUnless { it.isNaN() },

@@ -79,7 +79,14 @@ internal class EngineMotion {
             } else it
         }
         if (sample != null && s != null) {
-            if (!s.rpm.isNaN()) rpm += (s.rpm - rpm) * ease(d, RPM_TAU)
+            if (!s.rpm.isNaN()) {
+                rpmKnown = true
+                rpm += (s.rpm - rpm) * ease(d, RPM_TAU)
+            } else if (!rpmKnown) {
+                // No RPM from this adapter: turn at an assumed pace while the engine runs (moving or charging).
+                val target = if (EngineMood.on(Float.NaN, s.speed, s.volts)) ASSUMED_RPM else 0f
+                rpm += (target - rpm) * ease(d, RPM_TAU)
+            }
             val fresh = sample !== lastSample
             pedal = throttleOf(s, fresh)
             if (fresh) noteSpeed(s)
@@ -95,7 +102,7 @@ internal class EngineMotion {
             load += (0f - load) * ease(d, LOAD_TAU)
         }
         // The mood gets only a measured throttle: one estimated from the load would count the load twice.
-        mood.update(clock, s?.let { MoodReadings(it.rpm, if (it.throttle.isNaN()) Float.NaN else pedal, it.load, it.coolant, it.speed, mil, maxRpm, speedRate) })
+        mood.update(clock, s?.let { MoodReadings(if (rpmKnown) it.rpm else Float.NaN, if (it.throttle.isNaN()) Float.NaN else pedal, it.load, it.coolant, it.speed, mil, maxRpm, speedRate, it.volts) })
 
         theta = (theta + turnsPerSecond * 360f * d) % 720f
 
@@ -151,6 +158,9 @@ internal class EngineMotion {
         speedReadings++
     }
 
+    /** An RPM reading has come: until then, the drawing's pace is assumed. */
+    private var rpmKnown = false
+
     /** The engine turns: readings arrive and it is over 50 rpm. */
     private val running: Boolean get() = live && rpm >= EngineMood.RUNNING_RPM
 
@@ -198,6 +208,8 @@ internal class EngineMotion {
     companion object {
         const val MIN_CYLINDERS = 1
         const val MAX_CYLINDERS = 6
+        /** The drawing's pace while running for an adapter without RPM (no figure is shown from it). */
+        private const val ASSUMED_RPM = 1_500f
         /** The drawn crank turns this many times slower than the real one. */
         const val SLOWER = 20f
         private const val MAX_STEP = 0.1f

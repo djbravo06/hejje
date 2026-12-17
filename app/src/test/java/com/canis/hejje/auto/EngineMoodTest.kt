@@ -190,4 +190,19 @@ class EngineMoodTest {
         }
         assertTrue(off.mood.look.cranking)
     }
+
+    @Test fun withoutRpm_theEngineRunsWhileMovingOrCharging() {
+        // An adapter that gives no RPM: moving, or the battery charging, means the engine runs.
+        assertTrue(EngineMood.on(Float.NaN, 40f, Float.NaN))
+        assertTrue(EngineMood.on(Float.NaN, 0f, 14.1f))
+        assertFalse(EngineMood.on(Float.NaN, 0f, 12.4f))
+        assertFalse(EngineMood.on(Float.NaN, Float.NaN, Float.NaN))
+        // With RPM, only the RPM counts.
+        assertFalse(EngineMood.on(0f, 40f, 14.1f))
+        val m = EngineMood()
+        var t = 0f
+        repeat(60) { t += .2f; m.update(t, MoodReadings(Float.NaN, Float.NaN, Float.NaN, Float.NaN, 40f, volts = 14.1f)) }
+        assertFalse(m.look == Look.OFF)
+        assertFalse(m.look == Look.CRANKING || m.look == Look.CRANK_START)
+    }
 }

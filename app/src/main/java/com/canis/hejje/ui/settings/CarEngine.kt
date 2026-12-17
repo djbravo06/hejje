@@ -23,6 +23,7 @@ import com.canis.hejje.domain.Vehicle
 import com.canis.hejje.obd.FuelScale
 import com.canis.hejje.obd.FuelType
 import com.canis.hejje.ui.ObdFormat
+import com.canis.hejje.obd.ObdReports
 import com.canis.hejje.obd.Pid
 import com.canis.hejje.obd.RpmLimit
 import com.canis.hejje.ui.components.LocalContainer
@@ -70,18 +71,34 @@ fun CarEngineSection(v: Vehicle, s: SettingsData, miles: Boolean, distanceUnit: 
             (adapter?.name ?: stringResource(R.string.vehicle_adapter_none)) +
                 if (others.isNotEmpty()) " · " + stringResource(R.string.vehicle_adapter_shared, others.joinToString(", ")) else "",
         ) { picker = EnginePicker.ADAPTER }
-        SettingRow(stringResource(R.string.obd_fuel), stringResource(R.string.obd_fuel_summary, stringResource(fuelLabel(car.fuel)))) { picker = EnginePicker.FUEL }
+        // What this adapter's car never reports: said once here, and its settings left out below.
+        val reports = profile?.reports ?: ObdReports.ALL
+        val missing = listOfNotNull(
+            stringResource(R.string.obd_missing_speed).takeIf { !reports.speed },
+            stringResource(R.string.obd_missing_rpm).takeIf { !reports.rpm },
+            stringResource(R.string.obd_missing_coolant).takeIf { !reports.coolant },
+            stringResource(R.string.obd_missing_fuel).takeIf { !reports.fuel },
+        )
+        if (missing.isNotEmpty()) {
+            Text(
+                stringResource(R.string.obd_missing, missing.joinToString(", ")), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = ScreenPadding).padding(bottom = 8.dp),
+            )
+        }
+        if (reports.fuel) {
+                SettingRow(stringResource(R.string.obd_fuel), stringResource(R.string.obd_fuel_summary, stringResource(fuelLabel(car.fuel)))) { picker = EnginePicker.FUEL }
+        }
         // Only cars without an air flow sensor (or the engine's own fuel rate) need the engine size.
-        if (profile == null || !profile.has(Pid.MAF) && !profile.has(Pid.FUEL_RATE)) {
+        if (reports.fuel && (profile == null || !profile.has(Pid.MAF) && !profile.has(Pid.FUEL_RATE))) {
             SettingRow(stringResource(R.string.obd_engine), stringResource(R.string.obd_engine_summary, car.engineCc)) { picker = EnginePicker.ENGINE }
         }
         SettingRow(stringResource(R.string.obd_cylinders), stringResource(R.string.obd_cylinders_summary, car.cylinders)) { picker = EnginePicker.CYLINDERS }
-        SettingRow(
+        if (reports.rpm) SettingRow(
             stringResource(R.string.obd_max_rpm),
             if (car.maxRpm > 0) stringResource(R.string.obd_max_rpm_summary, rpm(car.maxRpm), rpm(RpmLimit.of(car.maxRpm).roundToInt()))
             else stringResource(R.string.obd_max_rpm_unset, rpm(car.rpmLimit.roundToInt())),
         ) { picker = EnginePicker.MAX_RPM }
-        if (adapter != null) {
+        if (adapter != null && reports.speed) {
             val pct = (car.speedScale - 1f) * 100f
             SettingRow(
                 stringResource(R.string.obd_speed),
@@ -90,18 +107,20 @@ fun CarEngineSection(v: Vehicle, s: SettingsData, miles: Boolean, distanceUnit: 
             ) {}
         }
         // Fuel colours: auto-adjusted to this car's own trips, or the green and red set here.
+        val scale = car.fuelScale
+        val green = scale.frugal.roundToInt()
+        val red = scale.thirsty.roundToInt()
+        if (reports.fuel) {
         val distance = "${(FuelScale.MIN_METRES / if (miles) 1609.344 else 1000.0).roundToInt()} $distanceUnit"
         SwitchRow(
             stringResource(R.string.settings_fuel_auto),
             pluralStringResource(R.plurals.settings_fuel_auto_summary, FuelScale.TRIPS, FuelScale.TRIPS, distance),
             car.fuelLearned,
         ) { on -> save { it.copy(fuelLearned = on) } }
-        val scale = car.fuelScale
-        val green = scale.frugal.roundToInt()
-        val red = scale.thirsty.roundToInt()
         val whenOff = if (car.fuelLearned) " · " + stringResource(R.string.settings_fuel_when_off) else ""
         SettingRow(stringResource(R.string.settings_fuel_green), stringResource(R.string.settings_fuel_green_value, economy(green)) + whenOff) { picker = EnginePicker.GREEN }
         SettingRow(stringResource(R.string.settings_fuel_red), stringResource(R.string.settings_fuel_red_value, economy(red)) + whenOff) { picker = EnginePicker.RED }
+        }
         Text(
             stringResource(R.string.vehicle_engine_note), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = ScreenPadding),

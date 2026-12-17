@@ -34,6 +34,8 @@ internal data class CarCard(
     val coolantLabel: String = "",
     val idleLabel: String = "",
     val fuelUsedLabel: String = "",
+    /** What the car reports: tiles for readings it never gives make way for GPS ones. */
+    val reports: com.canis.hejje.obd.ObdReports = com.canis.hejje.obd.ObdReports.ALL,
 ) {
     /** "012.4 km": three whole digits (four from 1000 up) and the tenth, as the odometer reads. */
     val trip: String get() {

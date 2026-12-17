@@ -2,6 +2,7 @@ package com.canis.hejje.ui.detail
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -28,29 +29,28 @@ internal fun ObdSections(s: ObdStats, f: Formatter) {
     val est = stringResource(R.string.obd_est)
     Column {
         SectionTitle(stringResource(R.string.obd_engine_section))
-        StatRow {
-            StatTile(stringResource(R.string.obd_fuel_used) + " · " + est, s.fuel?.let { ObdFormat.fuel(it, s.fuelUnit) } ?: "–", Modifier.weight(1f))
-            StatTile(stringResource(R.string.obd_economy) + " · " + est, s.economy?.let { ObdFormat.economy(it, s.fuelUnit, f.miles) } ?: "–", Modifier.weight(1f))
+        // Only what the car reported on this trip: no tiles of dashes for readings it never gives.
+        val tiles = buildList {
+            if (s.fuel != null) {
+                add(stringResource(R.string.obd_fuel_used) + " · " + est to ObdFormat.fuel(s.fuel, s.fuelUnit))
+                add(stringResource(R.string.obd_economy) + " · " + est to (s.economy?.let { ObdFormat.economy(it, s.fuelUnit, f.miles) } ?: "–"))
+            }
+            s.idleMs?.let { add(stringResource(R.string.obd_idling) to f.duration(it)) }
+            s.idleFuel?.takeIf { s.idleMs != null }?.let { add(stringResource(R.string.obd_idle_fuel) to ObdFormat.fuel(it, s.fuelUnit)) }
+            if (s.rpmMax != null) {
+                add(stringResource(R.string.obd_rpm_avg_top) to (if (s.rpmAvg == null) "–" else "%,d / %,d".format(s.rpmAvg.roundToInt(), s.rpmMax.roundToInt())))
+            }
+            if (s.coolantMax != null) {
+                add(stringResource(R.string.obd_warm_up) to (s.warmUpMs?.let { f.duration(it) } ?: "–"))
+                add(stringResource(R.string.obd_coolant_peak) to ObdFormat.temp(s.coolantMax))
+            }
+            if (s.voltStart != null && s.voltEnd != null) add(stringResource(R.string.obd_battery) to "%.1f → %.1f V".format(s.voltStart, s.voltEnd))
         }
-        StatRow {
-            StatTile(stringResource(R.string.obd_idling), f.duration(s.idleMs), Modifier.weight(1f))
-            StatTile(stringResource(R.string.obd_idle_fuel), s.idleFuel?.let { ObdFormat.fuel(it, s.fuelUnit) } ?: "–", Modifier.weight(1f))
-        }
-        StatRow {
-            StatTile(
-                stringResource(R.string.obd_rpm_avg_top),
-                if (s.rpmAvg == null || s.rpmMax == null) "–" else "%,d / %,d".format(s.rpmAvg.roundToInt(), s.rpmMax.roundToInt()),
-                Modifier.weight(1f),
-            )
-            StatTile(stringResource(R.string.obd_warm_up), s.warmUpMs?.let { f.duration(it) } ?: "–", Modifier.weight(1f))
-        }
-        StatRow {
-            StatTile(stringResource(R.string.obd_coolant_peak), s.coolantMax?.let(ObdFormat::temp) ?: "–", Modifier.weight(1f))
-            StatTile(
-                stringResource(R.string.obd_battery),
-                if (s.voltStart == null || s.voltEnd == null) "–" else "%.1f → %.1f V".format(s.voltStart, s.voltEnd),
-                Modifier.weight(1f),
-            )
+        tiles.chunked(2).forEach { row ->
+            StatRow {
+                row.forEach { (label, value) -> StatTile(label, value, Modifier.weight(1f)) }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
         s.rpmBandsMs?.takeIf { it.sum() > 0 }?.let { bands ->
             SectionTitle(stringResource(R.string.insights_rpm_bands))

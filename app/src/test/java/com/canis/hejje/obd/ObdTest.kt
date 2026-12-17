@@ -164,7 +164,7 @@ class ObdTest {
         val stats = ObdStats.compute(listOf(segment(track)))!!
         val litres = (2.5 * 60 + 10.0 * 120) / 14.7 / 745
         assertEquals(litres, stats.fuel!!.toDouble(), 0.002)
-        assertEquals(60_000.0, stats.idleMs.toDouble(), 600.0)
+        assertEquals(60_000.0, stats.idleMs!!.toDouble(), 600.0)
         assertEquals(2.5 * 60 / 14.7 / 745, stats.idleFuel!!.toDouble(), 0.001)
         assertEquals(2000f, stats.rpmAvg!!, 1f)
         assertEquals(2000f, stats.rpmMax!!, 0f)
@@ -219,5 +219,34 @@ class ObdTest {
         assertEquals("5,200+ rpm", com.canis.hejje.ui.ObdFormat.rpmBand(4, ObdStats.rpmEdges(6_500f)))
         // Several vehicles together: shares of each one's highest RPM.
         assertEquals(listOf("0–20%", "20–40%", "40–60%", "60–80%", "80%+"), (0..4).map { com.canis.hejje.ui.ObdFormat.rpmShareBand(it) })
+    }
+
+    @Test fun readingsTheCarNeverGives_areUnknown_notZero() {
+        // An air-cooled bike: speed and RPM, no coolant, no air flow (no fuel figures).
+        val bike = samples().map { it.copy(coolant = Float.NaN, maf = Float.NaN) }
+        val b = ObdStats.compute(listOf(segment(ObdTrack.build(bike, 0, 10_000, 18, FuelType.PETROL, 150, null)!!)))!!
+        assertNull(b.coolantMax)
+        assertNull(b.warmUpMs)
+        assertNull(b.fuel)
+        assertNotNull(b.idleMs)
+        // No RPM, or no speed: idling with the engine on can't be told, so it is unknown rather than 0.
+        val noRpm = samples().map { it.copy(rpm = Float.NaN) }
+        assertNull(ObdStats.compute(listOf(segment(ObdTrack.build(noRpm, 0, 10_000, 18, FuelType.PETROL, 1200, null)!!)))!!.idleMs)
+        val noSpeed = samples().map { it.copy(speed = Float.NaN) }
+        assertNull(ObdStats.compute(listOf(segment(ObdTrack.build(noSpeed, 0, 10_000, 18, FuelType.PETROL, 1200, null)!!)))!!.idleMs)
+    }
+
+    @Test fun whatAnAdapterReports_comesFromItsCheckedReadings() {
+        fun of(vararg pids: Int) = ObdProfile("ELM327", "6", pids.toList()).reports
+        assertEquals(ObdReports(speed = true, rpm = true, coolant = true, fuel = true), of(Pid.SPEED, Pid.RPM, Pid.COOLANT, Pid.MAF))
+        // Fuel from manifold pressure needs intake temperature and RPM too.
+        assertFalse(of(Pid.SPEED, Pid.RPM, Pid.MAP).fuel)
+        assertTrue(of(Pid.SPEED, Pid.RPM, Pid.MAP, Pid.IAT).fuel)
+        assertTrue(of(Pid.RPM, Pid.FUEL_RATE).fuel)
+        val bike = of(Pid.SPEED, Pid.RPM, Pid.THROTTLE)
+        assertFalse(bike.coolant)
+        assertFalse(bike.fuel)
+        assertTrue(bike.idle)
+        assertFalse(of(Pid.SPEED).idle)
     }
 }

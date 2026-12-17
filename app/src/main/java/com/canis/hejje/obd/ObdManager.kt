@@ -58,6 +58,8 @@ data class ObdLive(
     val tripEconomy: Float = Float.NaN,
     /** The check-engine lamp, read once each time the adapter connects. */
     val mil: Boolean = false,
+    /** What the car reports (everything while not known). */
+    val reports: ObdReports = ObdReports.ALL,
 )
 
 /**
@@ -139,6 +141,13 @@ class ObdManager(
                 loadCalibration(next.vehicleId)
             }
         }
+    }
+
+    /** What the adapter in use reports (everything while none is known). */
+    val reports: ObdReports get() {
+        val t = target ?: return ObdReports.ALL
+        val id = t.adapterId ?: found ?: return ObdReports.ALL
+        return settings.current.adapters.firstOrNull { it.id == id }?.profile()?.reports ?: ObdReports.ALL
     }
 
     /** The checked profile of the adapter [vehicleId] uses (the first adapter's with none given). */
@@ -263,7 +272,7 @@ class ObdManager(
             else -> prev.economy + (instant - prev.economy) * 0.05f
         }
         totals.add(sample, perHour, calibration::corrected)
-        _live.value = withTotals(ObdLive(ObdStatus.LIVE, sample, 0, perHour, economy, fuel.unit, connected = true, mil = mil))
+        _live.value = withTotals(ObdLive(ObdStatus.LIVE, sample, 0, perHour, economy, fuel.unit, connected = true, mil = mil, reports = reports))
         val session = controller.currentSession ?: return
         if (sample.t - lastStored >= STORE_EVERY_MS) {
             lastStored = sample.t

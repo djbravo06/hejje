@@ -20,6 +20,23 @@ data class ObdProfile(
     val can: Boolean get() = Elm.isCan(protocol.firstOrNull())
     val protocolName: String get() = Elm.protocolName(protocol.firstOrNull())
     fun has(pid: Int) = pid in pids
+
+    /** What this car reports, so screens leave out what it never will. */
+    val reports: ObdReports get() = ObdReports(
+        speed = has(Pid.SPEED), rpm = has(Pid.RPM), coolant = has(Pid.COOLANT),
+        fuel = has(Pid.MAF) || has(Pid.FUEL_RATE) || (has(Pid.MAP) && has(Pid.IAT) && has(Pid.RPM)),
+    )
+}
+
+/** Which figures a car's adapter reports: speed, RPM, coolant, and any way of working out fuel. */
+data class ObdReports(val speed: Boolean, val rpm: Boolean, val coolant: Boolean, val fuel: Boolean) {
+    /** Idling with the engine on needs both the engine (RPM) and standing still (speed). */
+    val idle: Boolean get() = speed && rpm
+
+    companion object {
+        /** Not known yet (no checked profile): everything is shown, as before. */
+        val ALL = ObdReports(true, true, true, true)
+    }
 }
 
 enum class HandshakeStep { CONNECT, ADAPTER, PROTOCOL, ENGINE, TEST }

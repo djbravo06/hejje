@@ -61,7 +61,7 @@ class ObdScreensTest {
     @get:Rule(order = 1)
     val rule = createAndroidComposeRule<MainActivity>()
 
-    private fun withObd(s: Segment): Segment {
+    private fun withObd(s: Segment, bare: Boolean = false): Segment {
         val p = s.data.profile
         val samples = ArrayList<ObdSample>()
         var t = s.start
@@ -73,7 +73,7 @@ class ObdScreensTest {
                 t, 0, speed = if (moving) v else 0f, rpm = if (moving) 1400f + v * 25f else 780f,
                 coolant = minOf(92f, 45f + (t - s.start) / 6_000f), maf = if (moving) 4f + v / 8f else 2.2f,
                 volts = if (t == s.start) 12.4f else 14.1f,
-            )
+            ).let { if (bare) it.copy(coolant = Float.NaN, maf = Float.NaN) else it }
             t += 1_000
         }
         val track = ObdTrack.build(samples, s.start, p.stepMs, p.size, FuelType.PETROL, 1200, ObdHealth(false, emptyList()))
@@ -294,6 +294,38 @@ class ObdScreensTest {
         await("4")
         rule.onAllNodesWithText("1").onFirst().assertExists()
         shot("obd-bike-cylinders")
+    }
+
+    @Test fun bikeAdapter_withoutCoolantOrFuel_leavesThoseOut() {
+        runBlocking {
+            val c = app.container
+            c.settings.update { it.withVehicle(Vehicle(4, "Pulsar", VehicleKind.MOTORBIKE)) }
+            // An air-cooled bike's adapter: speed and RPM, no coolant, nothing to work out fuel from.
+            val basic = ObdProfile("ELM327 v1.5", "6", listOf(Pid.STATUS, Pid.RPM, Pid.SPEED, Pid.THROTTLE), null, 12.6f, 8f, true)
+            c.obd.use("22:33:44:55:66:77", "Bike OBD", com.canis.hejje.obd.ObdTransport.BLE, basic, forVehicle = 4)
+            val sim = DriveSim(t = System.currentTimeMillis() - 7_200_000L, pressureAtStart = 915f)
+            sim.drive(240, 14f).idle(40).drive(200, 16f).drive(20, 0f, accel = 1.6f)
+            c.trips.insertTrip("bike1", listOf(withObd(sim.segment(), bare = true)), "", "Home", "Koramangala", emptyList(), vehicleId = 4)
+        }
+        awaitTrips()
+        rule.onAllNodesWithText("Home → Koramangala").onFirst().performClick()
+        await("Distance")
+        scrollTo("Engine")
+        await("Idling, engine on")
+        org.junit.Assert.assertEquals(0, rule.onAllNodesWithText("Coolant peak").fetchSemanticsNodes().size)
+        org.junit.Assert.assertEquals(0, rule.onAllNodesWithText("Fuel used", substring = true).fetchSemanticsNodes().size)
+        shot("obd-bike-limited-trip")
+        back()
+        awaitTrips()
+        rule.onNodeWithText("Settings").performClick()
+        await("Garage")
+        rule.onNodeWithText("Garage").performClick()
+        await("Pulsar")
+        rule.onNodeWithText("Pulsar").performClick()
+        scrollTo("Cylinders")
+        await("Not reported by this engine: coolant temperature, fuel use.")
+        org.junit.Assert.assertEquals(0, rule.onAllNodesWithText("Fuel colour green").fetchSemanticsNodes().size)
+        shot("obd-bike-limited-garage")
     }
 
     private fun back() = rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }

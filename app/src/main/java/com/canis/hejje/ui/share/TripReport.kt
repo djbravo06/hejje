@@ -275,15 +275,19 @@ object TripReport {
         // Engine, with the OBD adapter.
         c.obd?.let { o ->
             out += title(str(R.string.obd_engine_section))
+            // Only what the car reported on this trip.
             out += figures(
-                listOf(
-                    str(R.string.obd_fuel_used) to (o.fuel?.let { ObdFormat.fuel(it, o.fuelUnit) } ?: "–"),
-                    str(R.string.obd_economy) to (o.economy?.let { ObdFormat.economy(it, o.fuelUnit, f.miles) } ?: "–"),
-                    str(R.string.obd_idle_fuel) to (o.idleFuel?.let { ObdFormat.fuel(it, o.fuelUnit) } ?: "–"),
-                    str(R.string.obd_rpm_avg_top) to (if (o.rpmAvg == null || o.rpmMax == null) "–" else "%,d / %,d".format(o.rpmAvg.roundToInt(), o.rpmMax.roundToInt())),
-                    str(R.string.obd_coolant_peak) to (o.coolantMax?.let(ObdFormat::temp) ?: "–"),
-                    str(R.string.obd_battery) to (if (o.voltStart == null || o.voltEnd == null) "–" else "%.1f → %.1f V".format(o.voltStart, o.voltEnd)),
-                ),
+                buildList {
+                    if (o.fuel != null) {
+                        add(str(R.string.obd_fuel_used) to ObdFormat.fuel(o.fuel, o.fuelUnit))
+                        add(str(R.string.obd_economy) to (o.economy?.let { ObdFormat.economy(it, o.fuelUnit, f.miles) } ?: "–"))
+                    }
+                    o.idleMs?.let { add(str(R.string.obd_idling) to f.duration(it)) }
+                    if (o.idleMs != null) o.idleFuel?.let { add(str(R.string.obd_idle_fuel) to ObdFormat.fuel(it, o.fuelUnit)) }
+                    if (o.rpmMax != null) add(str(R.string.obd_rpm_avg_top) to (if (o.rpmAvg == null) "–" else "%,d / %,d".format(o.rpmAvg.roundToInt(), o.rpmMax.roundToInt())))
+                    o.coolantMax?.let { add(str(R.string.obd_coolant_peak) to ObdFormat.temp(it)) }
+                    if (o.voltStart != null && o.voltEnd != null) add(str(R.string.obd_battery) to "%.1f → %.1f V".format(o.voltStart, o.voltEnd))
+                },
             )
             o.rpmBandsMs?.takeIf { it.sum() > 0 }?.let { out += bands(str(R.string.insights_rpm_bands), it.toList(), f) { i -> ObdFormat.rpmBand(i, o.rpmEdges) } }
         }

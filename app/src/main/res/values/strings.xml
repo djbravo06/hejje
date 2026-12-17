@@ -760,6 +760,11 @@
     <string name="vehicle_adapter_none">None</string>
     <string name="vehicle_adapter_add">Add an adapter…</string>
     <string name="vehicle_adapter_shared">shared with %1$s</string>
+    <string name="obd_missing">Not reported by this engine: %1$s. Those figures are left out.</string>
+    <string name="obd_missing_speed">speed</string>
+    <string name="obd_missing_rpm">RPM</string>
+    <string name="obd_missing_coolant">coolant temperature</string>
+    <string name="obd_missing_fuel">fuel use</string>
     <string name="vehicle_engine_note">These apply to this car\'s drives only. Two cars can share one adapter and still keep their own settings.</string>
     <string name="obd_other_device">Other device</string>
     <string name="obd_check_note">If a step fails, Hejje says which one and what to try. Only reading commands are ever sent to the car.</string>

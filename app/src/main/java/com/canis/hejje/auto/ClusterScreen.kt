@@ -115,24 +115,27 @@ internal class ClusterScreen(carContext: CarContext) : Screen(carContext), Surfa
     override fun onGetTemplate(): Template {
         val card = card(System.currentTimeMillis())
         shownCard = card
-        // Six tiles need three rows: without their labels (the icon and unit say what each is) they fit
-        // the panel without scrolling. Four tiles keep their labels.
-        val labelled = !card.obd
+        // Trip and top speed, then two more (four tiles, labelled); with the adapter, up to four of the
+        // car's own, only those it reports, filled up with GPS ones. Six tiles need three rows: without
+        // their labels (the icon and unit say what each is) they fit the panel without scrolling.
+        val average = Triple(CarTileIcons.average, card.average, card.averageLabel)
+        val elevation = Triple(CarTileIcons.elevation, card.elevation, card.elevationLabel)
+        val extra = if (!card.obd) listOf(average, elevation) else buildList {
+            val r = card.reports
+            if (r.fuel) add(Triple(CarTileIcons.fuel, card.fuel, card.fuelLabel))
+            if (r.coolant) add(Triple(CarTileIcons.coolant, card.coolant, card.coolantLabel))
+            if (r.idle) add(Triple(CarTileIcons.idle, card.idle, card.idleLabel))
+            if (r.fuel) add(Triple(CarTileIcons.fuelUsed, card.fuelUsed, card.fuelUsedLabel))
+            if (size < 4) add(average)
+            if (size < 4) add(elevation)
+        }
+        val labelled = extra.size <= 2
         fun tile(icon: CarIcon, value: String, label: String) =
             GridItem.Builder().setImage(icon, GridItem.IMAGE_TYPE_ICON).setTitle(value).apply { if (labelled) setText(label) }.build()
         val tiles = ItemList.Builder().addItem(tile(CarTileIcons.trip, card.trip, card.tripLabel)).apply {
-            if (card.obd) {
-                addItem(tile(CarTileIcons.fuel, card.fuel, card.fuelLabel))
-                addItem(tile(CarTileIcons.coolant, card.coolant, card.coolantLabel))
-            } else {
-                addItem(tile(CarTileIcons.average, card.average, card.averageLabel))
-                addItem(tile(CarTileIcons.elevation, card.elevation, card.elevationLabel))
-            }
+            extra.take(2).forEach { (icon, value, label) -> addItem(tile(icon, value, label)) }
             addItem(tile(CarTileIcons.top, card.top, card.topLabel))
-            if (card.obd) {
-                addItem(tile(CarTileIcons.idle, card.idle, card.idleLabel))
-                addItem(tile(CarTileIcons.fuelUsed, card.fuelUsed, card.fuelUsedLabel))
-            }
+            extra.drop(2).forEach { (icon, value, label) -> addItem(tile(icon, value, label)) }
         }.build()
         // While recording the tiles get the whole panel; otherwise a header says how to start.
         // Medium tiles make the rows taller, so three rows fill the panel instead of leaving a gap
@@ -180,6 +183,7 @@ internal class ClusterScreen(carContext: CarContext) : Screen(carContext), Surfa
             coolantLabel = carContext.getString(R.string.obd_live_coolant),
             idleLabel = carContext.getString(R.string.obd_car_idle),
             fuelUsedLabel = carContext.getString(R.string.obd_car_fuel_used),
+            reports = now.obd.reports,
         )
     }
 

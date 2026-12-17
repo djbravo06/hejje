@@ -216,7 +216,8 @@ internal fun DriveCard(
                 Spacer(Modifier.width(5.dp))
                 Text(name, Modifier.weight(1f, fill = false), style = head, color = Drive.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Signal(engine != null, live.hasFix && !uncertain)
+            // "OBD" only when the speed shown is the car's own (some adapters give no speed).
+            Signal(carSpeed != null, live.hasFix && !uncertain)
         }
         val described = when {
             speed == null -> stringResource(R.string.drive_speed_unknown)
@@ -233,13 +234,20 @@ internal fun DriveCard(
         Text(f.speedUnit, Modifier.fillMaxWidth().clearAndSetSemantics {}, style = TextStyle(fontSize = 13.sp, textAlign = TextAlign.Center), color = Drive.muted)
         if (engine != null) {
             val s = engine.sample!!
-            val fuel = if (!s.speed.isNaN() && s.speed > 5f) ObdFormat.economy(engine.economy, engine.fuelUnit, f.miles) else ObdFormat.flow(engine.perHour, engine.fuelUnit)
-            Box(Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Drive.window)) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(rpmShare(s.rpm, maxRpm, vehicle.kind.twoWheeler)).background(Drive.accent))
+            // Only what the car reports: no rev bar without RPM, no fuel line without a way to work it out.
+            val fuel = if (!engine.reports.fuel) null
+            else if (!s.speed.isNaN() && s.speed > 5f) ObdFormat.economy(engine.economy, engine.fuelUnit, f.miles) else ObdFormat.flow(engine.perHour, engine.fuelUnit)
+            val revs = engine.reports.rpm
+            if (revs) {
+                Box(Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Drive.window)) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(rpmShare(s.rpm, maxRpm, vehicle.kind.twoWheeler)).background(Drive.accent))
+                }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                Text(ObdFormat.rpm(s.rpm), Modifier.weight(1f), style = figure(13.sp, FontWeight.Medium), color = Drive.muted, maxLines = 1)
-                Text(stringResource(R.string.drive_fuel_now, fuel), style = figure(13.sp, FontWeight.Medium), color = Drive.muted, maxLines = 1)
+            if (revs || fuel != null) {
+                Row(Modifier.fillMaxWidth().padding(top = if (revs) 6.dp else 12.dp)) {
+                    Text(if (revs) ObdFormat.rpm(s.rpm) else "", Modifier.weight(1f), style = figure(13.sp, FontWeight.Medium), color = Drive.muted, maxLines = 1)
+                    fuel?.let { Text(stringResource(R.string.drive_fuel_now, it), style = figure(13.sp, FontWeight.Medium), color = Drive.muted, maxLines = 1) }
+                }
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {

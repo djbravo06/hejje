@@ -62,6 +62,8 @@ internal enum class Look(
 internal data class MoodReadings(
     val rpm: Float, val throttle: Float, val load: Float, val coolant: Float, val speed: Float,
     val mil: Boolean = false, val maxRpm: Int = 0, val speedRate: Float = Float.NaN,
+    /** Battery volts (NaN unknown): with no RPM reading, charging means the engine runs. */
+    val volts: Float = Float.NaN,
 )
 
 /** How long, in seconds, the conditions that need time have held without a break. */
@@ -97,10 +99,10 @@ internal class EngineMood {
 
     /** Moves on to [now] seconds with the latest readings (null while the adapter does not answer). */
     fun update(now: Float, r: MoodReadings?) {
-        if (r == null || r.rpm.isNaN() || r.rpm < RUNNING_RPM) clearTimers() else track(now, r)
+        if (r == null || !on(r)) clearTimers() else track(now, r)
         val next = when {
             r == null -> set(Mood.NO_ADAPTER, now).let { Look.NO_ADAPTER }
-            r.rpm.isNaN() || r.rpm < RUNNING_RPM -> set(Mood.OFF, now).let { Look.OFF }
+            !on(r) -> set(Mood.OFF, now).let { Look.OFF }
             mood == Mood.OFF || mood == Mood.STARTING -> starting(now, r)
             else -> {
                 val m = decide(r, held(now))
@@ -148,7 +150,8 @@ internal class EngineMood {
             crankAt = now
             caughtAt = Float.NaN
         }
-        if (caughtAt.isNaN() && r.rpm >= CAUGHT_RPM) caughtAt = now
+        // Without an RPM reading the engine is only known once it already runs: caught at once.
+        if (caughtAt.isNaN() && (r.rpm.isNaN() || r.rpm >= CAUGHT_RPM)) caughtAt = now
         if (caughtAt.isNaN()) return if (now - crankAt < CLOSED_EYES) Look.CRANK_START else Look.CRANKING
         val t = now - caughtAt
         return when {
@@ -171,6 +174,17 @@ internal class EngineMood {
     companion object {
         const val HOLD = 2f
         const val RUNNING_RPM = 50f
+        /** Battery volts at which the alternator is charging: the engine runs. */
+        const val CHARGING_V = 13.5f
+
+        /**
+         * The engine runs: by its RPM, or for an adapter that does not report RPM, while the vehicle
+         * moves or the battery is charging.
+         */
+        fun on(r: MoodReadings): Boolean = on(r.rpm, r.speed, r.volts)
+
+        fun on(rpm: Float, speed: Float, volts: Float): Boolean =
+            if (rpm.isNaN()) speed > MOVING || volts >= CHARGING_V else rpm >= RUNNING_RPM
         const val CAUGHT_RPM = 500f
         const val CLOSED_EYES = .6f
         const val WIDE_EYES = .8f
