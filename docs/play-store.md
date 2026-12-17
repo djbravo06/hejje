@@ -62,7 +62,7 @@ GitHub release), and the privacy policy is published.
 **Graphics** (in [`docs/store/`](store/); `StoreGraphicsTest` redraws the icon and feature graphic):
 - App icon 512 × 512: `icon-512.png`
 - Feature graphic 1024 × 500: `feature-1024x500.png`
-- Phone screenshots 1078 × 2156 (2:1): `phone-1.png` to `phone-6.png`. Screenshots from a real
+- Phone screenshots 1169 × 2338 (1:2): `phone-1.png` to `phone-8.png`, from the screen tests. Screenshots from a real
   phone look better (they show map tiles); any 9:16 to 1:2 portrait shot works.
 - Android Auto screenshots, if Play asks for them: take them in the Desktop Head Unit or the car.
 
