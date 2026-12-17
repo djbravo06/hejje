@@ -38,6 +38,10 @@ interface TripDao {
     @Query("SELECT * FROM trips WHERE fuel IS NOT NULL ORDER BY startTime DESC, id DESC LIMIT :limit")
     suspend fun withFuel(limit: Int): List<TripEntity>
 
+    /** The same for one vehicle ([orUnset]: also trips from before vehicles, which were the first car's). */
+    @Query("SELECT * FROM trips WHERE fuel IS NOT NULL AND (vehicleId = :vehicleId OR (:orUnset AND vehicleId IS NULL)) ORDER BY startTime DESC, id DESC LIMIT :limit")
+    suspend fun withFuel(vehicleId: Long, orUnset: Boolean, limit: Int): List<TripEntity>
+
     @Query("SELECT * FROM trips WHERE startPlace IS NULL OR endPlace IS NULL ORDER BY startTime DESC LIMIT :limit")
     suspend fun withoutPlaces(limit: Int): List<TripEntity>
 

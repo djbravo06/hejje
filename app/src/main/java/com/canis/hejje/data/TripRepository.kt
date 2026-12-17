@@ -61,13 +61,13 @@ class TripRepository(
     @Volatile private var fuelScaleCache: Pair<List<Any>, FuelScale?>? = null
 
     /**
-     * The car's own fuel colour scale, learned from the [FuelScale.TRIPS] most recent trips with
-     * fuel figures in [unit]; null while they hold too little driving. Learned again only when
-     * those trips change.
+     * [vehicleId]'s own fuel colour scale, learned from its [FuelScale.TRIPS] most recent trips
+     * with fuel figures in [unit]; null while they hold too little driving. Learned again only
+     * when those trips change.
      */
-    suspend fun learnedFuelScale(unit: String): FuelScale? {
-        val recent = dao.withFuel(FuelScale.TRIPS)
-        val key: List<Any> = recent.map { listOf(it.id, it.startTime, it.endTime, it.distanceM, it.segmentCount) } + unit
+    suspend fun learnedFuelScale(unit: String, vehicleId: Long = com.canis.hejje.domain.Vehicle.FIRST_ID): FuelScale? {
+        val recent = dao.withFuel(vehicleId, vehicleId == com.canis.hejje.domain.Vehicle.FIRST_ID, FuelScale.TRIPS)
+        val key: List<Any> = recent.map { listOf(it.id, it.startTime, it.endTime, it.distanceM, it.segmentCount) } + unit + vehicleId
         fuelScaleCache?.let { (k, scale) -> if (k == key) return scale }
         val scale = withContext(Dispatchers.Default) {
             FuelScale.learn(recent.flatMap { t -> dao.segments(t.id).map(Codec::toSegment) }, unit)

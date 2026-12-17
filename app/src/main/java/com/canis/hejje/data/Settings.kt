@@ -96,7 +96,49 @@ data class SettingsData(
     val vehiclesJson: String? = null,
     /** The vehicle used last: a manual start uses it. */
     val lastVehicleId: Long = com.canis.hejje.domain.Vehicle.FIRST_ID,
+    /** The adapters ([com.canis.hejje.obd.ObdAdapters] JSON); null until first edited (then the one above). */
+    val obdAdaptersJson: String? = null,
 ) {
+    /** Every OBD adapter set up (empty: none). */
+    val adapters: List<com.canis.hejje.obd.ObdAdapter> by lazy {
+        com.canis.hejje.obd.ObdAdapters.decode(obdAdaptersJson)
+            ?: obdAddress?.let { listOf(com.canis.hejje.obd.ObdAdapter(1, it, obdName ?: it, obdTransport, obdProfile, obdCheckedAt)) }
+            ?: emptyList()
+    }
+
+    fun withAdapters(list: List<com.canis.hejje.obd.ObdAdapter>): SettingsData =
+        copy(obdAdaptersJson = com.canis.hejje.obd.ObdAdapters.encode(list))
+
+    /**
+     * The adapter used on [vehicleId]'s drives: its own choice, or the first adapter when it has
+     * not chosen; null for bikes, cars with OBD off, or a chosen adapter since removed.
+     */
+    fun adapterFor(vehicleId: Long?): com.canis.hejje.obd.ObdAdapter? {
+        val v = vehicle(vehicleId)
+        if (!v.usesObd) return null
+        return if (v.adapterId == null) adapters.firstOrNull() else adapters.firstOrNull { it.id == v.adapterId }
+    }
+
+    /** [vehicleId]'s engine settings; values it has not set are the ones set for the whole app before. */
+    fun car(vehicleId: Long?): com.canis.hejje.obd.CarSetup {
+        val v = vehicle(vehicleId)
+        return com.canis.hejje.obd.CarSetup(
+            fuel = com.canis.hejje.obd.FuelType.entries.getOrElse(v.fuelType ?: fuelType) { com.canis.hejje.obd.FuelType.PETROL },
+            engineCc = v.engineCc ?: engineCc,
+            cylinders = v.cylinders ?: cylinders,
+            maxRpm = v.maxRpm ?: maxRpm,
+            fuelLearned = v.fuelLearned ?: fuelLearned,
+            fuelGreen = v.fuelGreen ?: fuelGreen,
+            fuelRed = v.fuelRed ?: fuelRed,
+            speedScale = v.speedScale ?: obdScale,
+            speedScaleCount = v.speedScaleCount ?: obdScaleCount,
+        )
+    }
+
+    /** The garage with [id]'s vehicle changed by [change]. */
+    fun withVehicle(id: Long, change: (com.canis.hejje.domain.Vehicle) -> com.canis.hejje.domain.Vehicle): SettingsData =
+        withVehicle(change(vehicle(id)))
+
     /** Every vehicle in the garage (never empty). */
     val vehicles: List<com.canis.hejje.domain.Vehicle> by lazy {
         com.canis.hejje.domain.Garage.decode(vehiclesJson)
@@ -113,8 +155,8 @@ data class SettingsData(
         return copy(vehiclesJson = com.canis.hejje.domain.Garage.encode(list))
     }
 
-    /** With OBD on, the unit fuel is counted in ("L" or "kg"); null with OBD off (nothing about fuel shows). */
-    val fuelUnit: String? get() = if (obdEnabled) com.canis.hejje.obd.FuelType.entries.getOrElse(fuelType) { com.canis.hejje.obd.FuelType.PETROL }.unit else null
+    /** With OBD on, the unit [vehicleId]'s fuel is counted in ("L" or "kg"); null with OBD off (nothing about fuel shows). */
+    fun fuelUnit(vehicleId: Long? = lastVehicleId): String? = if (obdEnabled) car(vehicleId).fuel.unit else null
     val mergeGapMs: Long get() = mergeGapMin * 60_000L
     val brakeThreshold: Float get() = floatArrayOf(3.6f, 3.0f, 2.5f)[brakeSensitivity.coerceIn(0, 2)]
     val accelThreshold: Float get() = floatArrayOf(3.2f, 2.7f, 2.3f)[brakeSensitivity.coerceIn(0, 2)]
@@ -177,6 +219,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val obdScaleCount = intPreferencesKey("obdScaleCount")
         val vehicles = stringPreferencesKey("vehicles")
         val lastVehicleId = longPreferencesKey("lastVehicleId")
+        val obdAdapters = stringPreferencesKey("obdAdapters")
     }
 
     private fun read(p: Preferences): SettingsData {
@@ -213,7 +256,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             obdProfile = p[K.obdProfile], obdCheckedAt = p[K.obdCheckedAt] ?: 0,
             fuelType = p[K.fuelType] ?: d.fuelType, engineCc = p[K.engineCc] ?: d.engineCc, cylinders = p[K.cylinders] ?: d.cylinders, maxRpm = p[K.maxRpm] ?: d.maxRpm, carPanel = p[K.carPanel] ?: d.carPanel,
             obdScale = p[K.obdScale] ?: d.obdScale, obdScaleCount = p[K.obdScaleCount] ?: 0,
-            vehiclesJson = p[K.vehicles], lastVehicleId = p[K.lastVehicleId] ?: d.lastVehicleId,
+            vehiclesJson = p[K.vehicles], lastVehicleId = p[K.lastVehicleId] ?: d.lastVehicleId, obdAdaptersJson = p[K.obdAdapters],
         )
     }
 
@@ -233,7 +276,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         set(K.obdEnabled, s.obdEnabled); set(K.obdAuto, s.obdAuto); set(K.obdAddress, s.obdAddress); set(K.obdName, s.obdName)
         set(K.obdTransport, s.obdTransport); set(K.obdProfile, s.obdProfile); set(K.obdCheckedAt, s.obdCheckedAt)
         set(K.fuelType, s.fuelType); set(K.engineCc, s.engineCc); set(K.cylinders, s.cylinders); set(K.maxRpm, s.maxRpm); set(K.carPanel, s.carPanel); set(K.obdScale, s.obdScale); set(K.obdScaleCount, s.obdScaleCount)
-        set(K.vehicles, s.vehiclesJson); set(K.lastVehicleId, s.lastVehicleId)
+        set(K.vehicles, s.vehiclesJson); set(K.lastVehicleId, s.lastVehicleId); set(K.obdAdapters, s.obdAdaptersJson)
     }
 
     /** Always holds the latest settings; loaded once up front so background receivers can read it at once. */
@@ -266,6 +309,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         "fuelGreen" to s.fuelGreen.toString(), "fuelRed" to s.fuelRed.toString(), "backupKeep" to s.backupKeep.toString(),
         "backupEvery" to s.backupEvery.toString(),
         "vehicles" to com.canis.hejje.domain.Garage.encode(s.vehicles),
+        "obdAdapters" to com.canis.hejje.obd.ObdAdapters.encode(s.adapters),
     )
 
     suspend fun import(m: Map<String, String>) = update { s ->
@@ -283,6 +327,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             fuelGreen = i("fuelGreen", s.fuelGreen), fuelRed = i("fuelRed", s.fuelRed), backupKeep = i("backupKeep", s.backupKeep),
             backupEvery = i("backupEvery", s.backupEvery),
             vehiclesJson = m["vehicles"]?.takeIf { com.canis.hejje.domain.Garage.decode(it) != null } ?: s.vehiclesJson,
+            // The adapters the restored cars point to (kept when this phone already has some).
+            obdAdaptersJson = m["obdAdapters"]?.takeIf { s.adapters.isEmpty() && com.canis.hejje.obd.ObdAdapters.decode(it) != null } ?: s.obdAdaptersJson,
         )
     }
 

@@ -85,7 +85,7 @@ internal sealed interface StepState {
  * goes straight to checking the saved adapter again.
  */
 @Composable
-fun ObdSetupScreen(checkAddress: String?, onBack: () -> Unit) {
+fun ObdSetupScreen(checkAddress: String?, forVehicle: Long? = null, onBack: () -> Unit) {
     val container = LocalContainer.current
     val context = LocalContext.current
     val s by container.settings.data.collectAsStateWithLifecycle()
@@ -96,7 +96,7 @@ fun ObdSetupScreen(checkAddress: String?, onBack: () -> Unit) {
     var scanRound by remember { mutableIntStateOf(0) }
     var devices by remember { mutableStateOf<List<FoundDevice>>(emptyList()) }
     var scanning by remember { mutableStateOf(false) }
-    var target by remember { mutableStateOf(checkAddress?.let { it to (s.obdName ?: it) }) }
+    var target by remember { mutableStateOf(checkAddress?.let { a -> a to (s.adapters.firstOrNull { it.address.equals(a, true) }?.name ?: a) }) }
     var checkRound by remember { mutableIntStateOf(0) }
     val steps = remember { mutableStateMapOf<HandshakeStep, StepState>() }
     var profile by remember { mutableStateOf<ObdProfile?>(null) }
@@ -188,7 +188,7 @@ fun ObdSetupScreen(checkAddress: String?, onBack: () -> Unit) {
                                 val p = ok ?: return@Button
                                 val t = transport ?: return@Button
                                 scope.launch {
-                                    container.obd.use(current.first, current.second, t, p)
+                                    container.obd.use(current.first, current.second, t, p, forVehicle)
                                     onBack()
                                 }
                             },

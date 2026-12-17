@@ -184,7 +184,7 @@ fun InstrumentCluster(
     ) {
         Crossfade(driving, label = "cluster") { recording ->
             val shown = lastLive
-            if (recording && shown != null) DriveCard(shown, next, f, onStop, obd, settings.maxRpm, settings.vehicle(shown.vehicleId), onVehicle)
+            if (recording && shown != null) DriveCard(shown, next, f, onStop, obd, settings.car(shown.vehicleId).maxRpm, settings.vehicle(shown.vehicleId), onVehicle)
             else IdleCard(week, settings, parkedPlace, f, onParked, onStart)
         }
     }

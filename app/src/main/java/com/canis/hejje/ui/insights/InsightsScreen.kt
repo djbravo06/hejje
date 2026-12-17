@@ -78,7 +78,6 @@ import com.canis.hejje.domain.SegmentFinder
 import com.canis.hejje.domain.Stretches
 import com.canis.hejje.domain.TripSummary
 import com.canis.hejje.obd.ObdStats
-import com.canis.hejje.obd.RpmLimit
 import com.canis.hejje.ui.ObdFormat
 import com.canis.hejje.ui.components.BandBars
 import com.canis.hejje.ui.components.EmptyState
@@ -194,12 +193,19 @@ class InsightsViewModel(container: AppContainer) : ViewModel() {
 
     init {
         viewModelScope.launch(Dispatchers.Default) {
-            combine(container.trips.trips, container.settings.data) { trips, settings -> trips to settings.maxRpm }.collect { (trips, maxRpm) ->
+            // Each trip's RPM readings are checked against its own car's highest RPM; when one changes, all are worked out again.
+            var limits: Map<Long, Int>? = null
+            combine(container.trips.trips, container.settings.data) { trips, settings -> trips to settings }.collect { (trips, settings) ->
+                val now = settings.vehicles.associate { it.id to settings.car(it.id).maxRpm }
+                if (now != limits) {
+                    limits = now
+                    rpm.value = emptyMap()
+                }
                 val done = rpm.value
                 val add = HashMap<Long, LongArray>()
                 for (t in trips) {
                     if (t.trip.id in done || (t.trip.obdShare ?: 0.0) <= 0.0) continue
-                    ObdStats.rpmBands(container.trips.segments(t.trip.id), RpmLimit.of(maxRpm))?.let { add[t.trip.id] = it }
+                    ObdStats.rpmBands(container.trips.segments(t.trip.id), settings.car(t.trip.vehicleId).rpmLimit)?.let { add[t.trip.id] = it }
                 }
                 if (add.isNotEmpty()) rpm.value = done + add
             }

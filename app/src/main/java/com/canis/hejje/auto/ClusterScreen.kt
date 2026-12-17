@@ -24,7 +24,6 @@ import com.canis.hejje.data.SettingsData
 import com.canis.hejje.data.db.RawPointEntity
 import com.canis.hejje.domain.Formatter
 import com.canis.hejje.data.CarPanel
-import com.canis.hejje.obd.FuelType
 import com.canis.hejje.obd.ObdLive
 import com.canis.hejje.obd.ObdStatus
 import com.canis.hejje.recording.LiveState
@@ -207,15 +206,18 @@ internal class ClusterScreen(carContext: CarContext) : Screen(carContext), Surfa
     private var profileJson: String? = null
     private var profileSupports = false
     private fun chamberSupported(): Boolean {
-        val json = now.settings.obdProfile
+        val json = now.settings.adapterFor(vehicleId())?.profile
         if (json != profileJson) {
             profileJson = json
-            profileSupports = ChamberReading.supported(container.obd.profile(now.settings), fuelType())
+            profileSupports = ChamberReading.supported(container.obd.profile(now.settings, vehicleId()), fuelType())
         }
         return profileSupports
     }
 
-    private fun fuelType() = FuelType.entries.getOrElse(now.settings.fuelType) { FuelType.PETROL }
+    /** The car driven (or used last): its adapter and engine settings. */
+    private fun vehicleId() = now.live?.vehicleId ?: now.settings.lastVehicleId
+    private fun car() = now.settings.car(vehicleId())
+    private fun fuelType() = car().fuel
 
     private fun currentFix(live: LiveState?, time: Long) =
         live?.last?.takeIf { live.hasFix && time - it.t <= FIX_FRESH_MS }
@@ -274,12 +276,12 @@ internal class ClusterScreen(carContext: CarContext) : Screen(carContext), Surfa
         val sample = now.obd.sample?.takeIf { now.obd.status == ObdStatus.LIVE }
         return when (panel) {
             Panel.COMPASS -> false
-            Panel.ENGINE -> { engine.step(dt, sample, now.settings.cylinders, now.obd.mil, now.settings.maxRpm); engine.animating }
+            Panel.ENGINE -> { engine.step(dt, sample, car().cylinders, now.obd.mil, car().maxRpm); engine.animating }
             Panel.CHAMBER -> {
-                reading = sample?.let { ChamberReading.of(it, fuelType(), now.settings.engineCc, now.settings.cylinders) }
+                reading = sample?.let { ChamberReading.of(it, fuelType(), car().engineCc, car().cylinders) }
                 chamber.step(dt, reading)
                 // The engine runs too: it stands in where the screen is too small to read the chamber.
-                engine.step(dt, sample, now.settings.cylinders, now.obd.mil, now.settings.maxRpm)
+                engine.step(dt, sample, car().cylinders, now.obd.mil, car().maxRpm)
                 chamber.animating || engine.animating
             }
         }
@@ -313,7 +315,7 @@ internal class ClusterScreen(carContext: CarContext) : Screen(carContext), Surfa
             // Speed and rpm are on the car's own instruments: only the driving time here.
             readout = live?.let { elapsed(time - it.startedAt) }.orEmpty(),
             engine = engine.takeIf { panel == Panel.ENGINE || panel == Panel.CHAMBER },
-            cylinders = now.settings.cylinders,
+            cylinders = car().cylinders,
             readoutLabel = if (withPanel) carContext.getString(R.string.car_driving).uppercase() else "",
             // It answered earlier this drive: it dropped, and is being reconnected.
             waiting = if (!withPanel) "" else carContext.getString(if (now.obd.connected) R.string.obd_car_reconnecting else R.string.obd_car_waiting),

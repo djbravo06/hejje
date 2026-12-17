@@ -133,25 +133,24 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
      */
     private val loaded = combine(
         item.distinctUntilChangedBy { t -> t?.trip?.let { listOf(it.startTime, it.endTime, it.distanceM, it.segmentCount, it.vehicleId, it.passenger) } },
-        container.settings.data.map { listOf(it.maxRpm, it.fuelLearned, it.fuelGreen, it.fuelRed, it.vehicles) }.distinctUntilChanged(),
+        // The garage holds each car's engine settings; the rest are the values set before cars had their own.
+        container.settings.data.distinctUntilChangedBy { listOf(it.vehicles, it.maxRpm, it.fuelLearned, it.fuelGreen, it.fuelRed) },
     ) { t, s -> t to s }
         .mapLatest { (t, s) ->
-            val maxRpm = s[0] as Int
-            val learn = s[1] as Boolean
-            val chosen = FuelScale.of(s[2] as Int, s[3] as Int)
             if (t == null) null else withContext(Dispatchers.Default) {
+                val car = s.car(t.trip.vehicleId)
                 val segments = trips.segments(tripId)
                 val unit = segments.firstNotNullOfOrNull { seg -> seg.data.obd?.takeIf { it.hasFuel }?.fuelUnit }
                 // Auto-adjusted: the car's own scale once its trips hold enough driving with fuel figures;
-                // the green and red set in Settings until then, and when auto-adjust is off.
-                val fuelScale = (if (learn && unit != null) trips.learnedFuelScale(unit) else null) ?: chosen
+                // the green and red set for the car until then, and when auto-adjust is off.
+                val fuelScale = (if (car.fuelLearned && unit != null) trips.learnedFuelScale(unit, s.vehicle(t.trip.vehicleId).id) else null) ?: car.fuelScale
                 val (previous, next) = trips.neighbours(tripId)
                 // The trip's own vehicle decides its speed bands and which hard events count.
                 val vehicle = trips.vehicleOf(t.trip.vehicleId)
                 val stats = if (segments.isEmpty()) null else StatsCalculator.compute(segments, vehicle)
                 Loaded(
                     segments, stats, ChartSeries.of(segments), previous, next, if (stats == null) emptyList() else Timeline.of(segments, stats.stops),
-                    com.canis.hejje.obd.ObdStats.compute(segments, com.canis.hejje.obd.RpmLimit.of(maxRpm)),
+                    com.canis.hejje.obd.ObdStats.compute(segments, car.rpmLimit),
                     segments.map { s -> s.data.obd?.takeIf { it.hasFuel }?.economyAround(s.data.profile) },
                     segments.flatMap { it.data.profile.alt.asList() }.toFloatArray(),
                     fuelScale,

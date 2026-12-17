@@ -204,6 +204,8 @@ object Routes {
     const val ABOUT = "about"
     const val OBD = "obd"
     fun obdCheck(address: String) = "obd?check=$address"
+    /** Adds an adapter, then [vehicleId] uses it. */
+    fun obdAdd(vehicleId: Long) = "obd?for=$vehicleId"
     fun trip(id: Long) = "trip/$id"
     fun stretch(fromTrip: Long? = null) = if (fromTrip != null) "stretch?trip=$fromTrip" else "stretch"
     fun section(tripId: Long, from: Long, to: Long) = "section/$tripId/$from/$to"
@@ -438,13 +440,23 @@ private fun MainScaffold(container: AppContainer, openTripId: Long?, openReplay:
                         ScreenBackground { com.canis.hejje.ui.settings.GarageScreen(onBack = { nav.popBackStack() }, onVehicle = { nav.navigate(Routes.vehicle(it)) }) }
                     }
                     composable("vehicle/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { back ->
-                        ScreenBackground { com.canis.hejje.ui.settings.VehicleScreen(back.arguments?.getLong("id") ?: 1L, onBack = { nav.popBackStack() }) }
+                        ScreenBackground {
+                            com.canis.hejje.ui.settings.VehicleScreen(back.arguments?.getLong("id") ?: 1L, onBack = { nav.popBackStack() }, onOpen = { nav.navigate(it) })
+                        }
                     }
                     composable(
-                        "obd?check={check}",
-                        arguments = listOf(navArgument("check") { type = NavType.StringType; nullable = true; defaultValue = null }),
+                        "obd?check={check}&for={for}",
+                        arguments = listOf(
+                            navArgument("check") { type = NavType.StringType; nullable = true; defaultValue = null },
+                            navArgument("for") { type = NavType.LongType; defaultValue = -1L },
+                        ),
                     ) { back ->
-                        ScreenBackground { com.canis.hejje.ui.settings.ObdSetupScreen(back.arguments?.getString("check"), onBack = { nav.popBackStack() }) }
+                        ScreenBackground {
+                            com.canis.hejje.ui.settings.ObdSetupScreen(
+                                back.arguments?.getString("check"), back.arguments?.getLong("for")?.takeIf { it > 0 },
+                                onBack = { nav.popBackStack() },
+                            )
+                        }
                     }
                     composable(Routes.ABOUT) { ScreenBackground { AboutScreen(onBack = { nav.popBackStack() }) } }
                 }

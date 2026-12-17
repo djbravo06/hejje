@@ -33,7 +33,6 @@ import com.canis.hejje.BuildConfig
 import com.canis.hejje.R
 import com.canis.hejje.data.BackupManager
 import com.canis.hejje.data.SettingsData
-import com.canis.hejje.obd.FuelScale
 import com.canis.hejje.ui.ObdFormat
 import com.canis.hejje.ui.Routes
 import com.canis.hejje.ui.components.HejjeTopBar
@@ -45,13 +44,12 @@ import com.canis.hejje.ui.components.rememberHaptics
 import com.canis.hejje.ui.map.MapEngine
 import com.canis.hejje.ui.rememberFormatter
 import com.canis.hejje.widget.HejjeWidget
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /** The folder backup's choices, in [com.canis.hejje.data.BackupEvery] order. */
 private val backupEveryLabels = listOf(R.string.backup_daily, R.string.backup_weekly, R.string.backup_manual_folder)
 
-private enum class Picker { MERGE_GAP, MIN_TRIP, GPS, UNITS, THEME, CACHE, SUMMARY, KEEP, REMINDERS, FUEL_GREEN, FUEL_RED, BACKUP_EVERY }
+private enum class Picker { MERGE_GAP, MIN_TRIP, GPS, UNITS, THEME, CACHE, SUMMARY, KEEP, REMINDERS, BACKUP_EVERY }
 
 @Composable
 fun SettingsScreen(onOpen: (String) -> Unit) {
@@ -69,10 +67,6 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
         scope.launch { container.settings.update(change) }
     }
     // Fuel colours set by hand: green and red as whole numbers in the reader's units ("25 km/L", "59 mpg").
-    val fuelScale = FuelScale.of(s.fuelGreen, s.fuelRed)
-    val green = fuelScale.frugal.roundToInt()
-    val red = fuelScale.thirsty.roundToInt()
-    fun economy(kmPerUnit: Int) = ObdFormat.wholeEconomy(kmPerUnit.toFloat(), s.fuelUnit ?: "L", s.miles).let { (v, u) -> "$v $u" }
 
     val msgExported = stringResource(R.string.settings_exported)
     val msgFailed = stringResource(R.string.settings_file_failed)
@@ -144,22 +138,6 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                 SettingRow(stringResource(R.string.settings_units), stringResource(if (s.miles) R.string.settings_units_mi else R.string.settings_units_km)) { picker = Picker.UNITS }
                 SettingRow(stringResource(R.string.settings_theme), stringResource(themeLabels[s.theme.coerceIn(0, 2)])) { picker = Picker.THEME }
                 SwitchRow(stringResource(R.string.settings_route_speed), stringResource(R.string.settings_route_speed_summary), s.routeBySpeed) { v -> set { it.copy(routeBySpeed = v) } }
-                if (s.obdEnabled) {
-                    // Fuel colours: auto-adjusted to this car's own trips, or the green and red set here.
-                    val distance = "${(FuelScale.MIN_METRES / if (s.miles) 1609.344 else 1000.0).roundToInt()} ${f.distanceUnit}"
-                    SwitchRow(
-                        stringResource(R.string.settings_fuel_auto),
-                        pluralStringResource(R.plurals.settings_fuel_auto_summary, FuelScale.TRIPS, FuelScale.TRIPS, distance),
-                        s.fuelLearned,
-                    ) { v -> set { it.copy(fuelLearned = v) } }
-                    val whenOff = if (s.fuelLearned) " · " + stringResource(R.string.settings_fuel_when_off) else ""
-                    SettingRow(stringResource(R.string.settings_fuel_green), stringResource(R.string.settings_fuel_green_value, economy(green)) + whenOff) {
-                        picker = Picker.FUEL_GREEN
-                    }
-                    SettingRow(stringResource(R.string.settings_fuel_red), stringResource(R.string.settings_fuel_red_value, economy(red)) + whenOff) {
-                        picker = Picker.FUEL_RED
-                    }
-                }
                 Header(R.string.settings_maps)
                 SettingRow(stringResource(R.string.settings_cache), stringResource(R.string.settings_cache_value, s.tileCacheMb)) { picker = Picker.CACHE }
                 SettingRow(stringResource(R.string.settings_cache_clear)) { MapEngine.clearCache(context); undo.show(msgCacheCleared) }
@@ -270,21 +248,6 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
         Picker.KEEP -> ChoiceDialog(
             stringResource(R.string.settings_backup_keep), listOf(2, 4, 8, 12).map { it to pluralStringResource(R.plurals.backup_count, it, it) },
             s.backupKeep, { v -> set { it.copy(backupKeep = v) } }, { picker = null },
-        )
-        // Choosing a colour's value turns auto-adjust off, so the value chosen is the one used.
-        Picker.FUEL_GREEN -> ChoiceDialog(
-            stringResource(R.string.settings_fuel_green),
-            (red + FuelScale.MIN_GAP..FuelScale.HIGHEST).map { v ->
-                v to if (v == FuelScale.GREEN) stringResource(R.string.settings_fuel_default, economy(v)) else economy(v)
-            },
-            green, { v -> set { it.copy(fuelGreen = v, fuelRed = red, fuelLearned = false) } }, { picker = null },
-        )
-        Picker.FUEL_RED -> ChoiceDialog(
-            stringResource(R.string.settings_fuel_red),
-            (FuelScale.LOWEST..green - FuelScale.MIN_GAP).map { v ->
-                v to if (v == FuelScale.RED) stringResource(R.string.settings_fuel_default, economy(v)) else economy(v)
-            },
-            red, { v -> set { it.copy(fuelGreen = green, fuelRed = v, fuelLearned = false) } }, { picker = null },
         )
         null -> Unit
     }

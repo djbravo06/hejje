@@ -85,8 +85,15 @@ class ObdManager(
     /** Gets every reading (the recording service passes them to the speed fusion). Any thread. */
     @Volatile var listener: ((ObdSample) -> Unit)? = null
 
-    /** The wheel speed correction, shared with the fusion and saved after each drive. */
-    val calibration = ObdCalibration(settings.current.obdScale, settings.current.obdScaleCount)
+    /** The wheel speed correction of the car being driven, shared with the fusion and saved with that car. */
+    val calibration = ObdCalibration()
+
+    /** The adapter connected to, for the car being driven (two cars may share one adapter). */
+    private data class Target(val adapterId: Long, val vehicleId: Long)
+
+    @Volatile private var target: Target? = null
+    /** The car [calibration] belongs to. */
+    @Volatile private var calibratedFor: Long? = null
 
     private val checking = MutableStateFlow(false)
     @Volatile private var job: Job? = null
@@ -94,22 +101,41 @@ class ObdManager(
     private val pending = ArrayList<ObdPointEntity>()
     private val pendingLock = Mutex()
     private var lastStored = 0L
-    private var savedCount = calibration.count
+    private var savedCount = 0
     @Volatile private var totals = ObdTripTotals()
 
     init {
         controller.beforeFinalize = { flush() }
         scope.launch {
-            combine(controller.live, settings.data, checking) { live, s, check -> live != null && usable(s) && s.obdAuto && !check && s.vehicle(live.vehicleId).usesObd }
-                .distinctUntilChanged()
-                .collect { on -> if (on) start() else stop() }
+            combine(controller.live, settings.data, checking) { live, s, check ->
+                if (live == null || !s.obdEnabled || !s.obdAuto || check) null
+                else s.adapterFor(live.vehicleId)?.takeIf { it.profile() != null }?.let { Target(it.id, live.vehicleId) }
+            }.distinctUntilChanged().collect { retarget(it) }
         }
     }
 
-    private fun usable(s: SettingsData) = s.obdEnabled && s.obdAddress != null && profile(s) != null
+    /** Connects to [next]'s adapter (or none), and keeps the speed correction with the car driven. */
+    private fun retarget(next: Target?) {
+        val old = target
+        target = next
+        when {
+            next == null -> stop()
+            old == null -> { loadCalibration(next.vehicleId); start() }
+            old.adapterId != next.adapterId -> { stop(); loadCalibration(next.vehicleId); start() }
+            // The same adapter, now in another car (the drive's vehicle was changed): no new link.
+            old.vehicleId != next.vehicleId -> {
+                val done = captureCalibration()
+                scope.launch { saveCalibration(done) }
+                loadCalibration(next.vehicleId)
+            }
+        }
+    }
 
-    fun profile(s: SettingsData = settings.current): ObdProfile? =
-        s.obdProfile?.let { runCatching { HejjeJson.decodeFromString(ObdProfile.serializer(), it) }.getOrNull() }
+    /** The checked profile of the adapter [vehicleId] uses (the first adapter's with none given). */
+    fun profile(s: SettingsData = settings.current, vehicleId: Long? = null): ObdProfile? =
+        (if (vehicleId == null) s.adapters.firstOrNull() else s.adapterFor(vehicleId))?.profile()
+
+    private fun car() = settings.current.car(target?.vehicleId)
 
     private fun start() {
         if (job?.isActive == true) return
@@ -123,10 +149,11 @@ class ObdManager(
         stopping = j
         j.cancel()
         _live.value = ObdLive()
+        val done = captureCalibration()
         scope.launch {
             j.join()
             flush()
-            saveCalibration()
+            saveCalibration(done)
         }
     }
 
@@ -136,23 +163,26 @@ class ObdManager(
         // One log line per outage (not one per try): "not found" before any answer, "lost" after.
         var logged = false
         while (currentCoroutineContext().isActive) {
-            val s = settings.current
-            val profile = profile(s) ?: return
-            val address = s.obdAddress ?: return
-            _live.value = withTotals(ObdLive(if (attempt == 0) ObdStatus.CONNECTING else ObdStatus.LOST, attempt = attempt, fuelUnit = fuel(s).unit, connected = connected))
+            val t = target ?: return
+            val adapter = settings.current.adapters.firstOrNull { it.id == t.adapterId } ?: return
+            val profile = adapter.profile() ?: return
+            val address = adapter.address
+            _live.value = withTotals(ObdLive(if (attempt == 0) ObdStatus.CONNECTING else ObdStatus.LOST, attempt = attempt, fuelUnit = car().fuel.unit, connected = connected))
             var port: ObdPort? = null
             try {
                 if (!ObdScanner.canConnect(app)) throw IOException("no Bluetooth permission")
-                val (p, transport) = withTimeout(CONNECT_MS) { ObdConnector.open(app, address, ObdTransport.of(s.obdTransport)) }
+                val (p, transport) = withTimeout(CONNECT_MS) { ObdConnector.open(app, address, ObdTransport.of(adapter.transport)) }
                 port = p
-                if (transport.key != s.obdTransport) settings.update { it.copy(obdTransport = transport.key) }
+                if (transport.key != adapter.transport) {
+                    settings.update { it.withAdapters(it.adapters.map { a -> if (a.id == adapter.id) a.copy(transport = transport.key) else a }) }
+                }
                 val elm = ElmSession(p)
                 if (!withTimeout(SETUP_MS) { ObdHandshake(elm).resume(profile) }) throw IOException("car does not answer")
                 // Readings left out as adapter errors: the first of each connection is logged as it was.
                 var leftOut = 0
                 val poller = ObdPoller(
                     elm, profile, System::currentTimeMillis, SystemClock::elapsedRealtimeNanos, { detail },
-                    rpmLimit = { RpmLimit.of(settings.current.maxRpm) },
+                    rpmLimit = { car().rpmLimit },
                     onLeftOut = { what -> if (leftOut++ == 0) log?.add(LogKind.OBD_LEFT_OUT, what.take(60)) },
                 )
                 attempt = 0
@@ -164,7 +194,7 @@ class ObdManager(
                     mil = h.mil
                     controller.currentSession?.let { id -> pendingLock.withLock { pending += ObdRows.row(id, System.currentTimeMillis(), h) } }
                 }
-                poller.run { sample -> deliver(sample, s) }
+                poller.run { sample -> deliver(sample) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -182,12 +212,12 @@ class ObdManager(
         }
     }
 
-    private fun fuel(s: SettingsData) = FuelType.entries.getOrElse(s.fuelType) { FuelType.PETROL }
-
-    private suspend fun deliver(sample: ObdSample, s: SettingsData) {
+    private suspend fun deliver(sample: ObdSample) {
         listener?.invoke(sample)
-        val fuel = fuel(s)
-        val perHour = ObdFuel.perHour(sample, fuel, s.engineCc)
+        // The car's settings each time: the drive's vehicle may be changed while it is recorded.
+        val car = car()
+        val fuel = car.fuel
+        val perHour = ObdFuel.perHour(sample, fuel, car.engineCc)
         val prev = _live.value
         // Distance per unit, smoothed over about ten seconds of driving.
         val instant = if (!perHour.isNaN() && perHour > 0.05f && !sample.speed.isNaN() && sample.speed > 5f) sample.speed / perHour else Float.NaN
@@ -226,11 +256,27 @@ class ObdManager(
         if (batch.isNotEmpty()) runCatching { dao.insert(batch) }
     }
 
-    private suspend fun saveCalibration() {
+    private class Learned(val vehicleId: Long, val scale: Float, val count: Int)
+
+    private fun loadCalibration(vehicleId: Long) {
+        val car = settings.current.car(vehicleId)
+        calibration.load(car.speedScale, car.speedScaleCount)
+        savedCount = car.speedScaleCount
+        calibratedFor = vehicleId
+    }
+
+    /** What was learned since the last save, for the car it was learned in (taken now, saved later). */
+    private fun captureCalibration(): Learned? {
+        val id = calibratedFor ?: return null
         val count = calibration.count
-        if (count == savedCount) return
+        if (count == savedCount) return null
         savedCount = count
-        settings.update { it.copy(obdScale = calibration.scale, obdScaleCount = count) }
+        return Learned(id, calibration.scale, count)
+    }
+
+    private suspend fun saveCalibration(l: Learned?) {
+        l ?: return
+        settings.update { it.withVehicle(l.vehicleId) { v -> v.copy(speedScale = l.scale, speedScaleCount = l.count) } }
     }
 
     /**
@@ -273,32 +319,42 @@ class ObdManager(
         }
     }.flowOn(Dispatchers.IO)
 
-    /** Saves a checked adapter as the one to use. A different car starts its speed correction afresh. */
-    suspend fun use(address: String, name: String, transport: ObdTransport, profile: ObdProfile) {
-        val old = profile()
-        val sameCar = old != null && old.vin != null && old.vin == profile.vin
-        if (!sameCar) {
-            calibration.load(1f, 0)
-            savedCount = 0
-        }
-        settings.update {
-            it.copy(
-                obdEnabled = true, obdAddress = address, obdName = name, obdTransport = transport.key,
-                obdProfile = HejjeJson.encodeToString(ObdProfile.serializer(), profile), obdCheckedAt = System.currentTimeMillis(),
-                obdScale = if (sameCar) it.obdScale else 1f, obdScaleCount = if (sameCar) it.obdScaleCount else 0,
+    /**
+     * Saves a checked adapter: a new one is added to the list, one already there (the same
+     * address) is updated. [forVehicle]: the car it was added for uses it from now on. Returns its id.
+     */
+    suspend fun use(address: String, name: String, transport: ObdTransport, profile: ObdProfile, forVehicle: Long? = null): Long {
+        var id = 0L
+        settings.update { s ->
+            val list = s.adapters.toMutableList()
+            // Cars on "the first adapter" keep the one they use now, whatever is added.
+            var base = s
+            list.firstOrNull()?.let { first ->
+                for (v in s.vehicles) if (v.usesObd && v.adapterId == null) base = base.withVehicle(v.copy(adapterId = first.id))
+            }
+            val i = list.indexOfFirst { it.address.equals(address, ignoreCase = true) }
+            val adapter = ObdAdapter(
+                if (i >= 0) list[i].id else ObdAdapters.nextId(list), address, if (i >= 0) list[i].name else name, transport.key,
+                HejjeJson.encodeToString(ObdProfile.serializer(), profile), System.currentTimeMillis(),
             )
+            id = adapter.id
+            if (i >= 0) list[i] = adapter else list += adapter
+            val withList = base.withAdapters(list).copy(obdEnabled = true)
+            if (forVehicle == null) withList else withList.withVehicle(forVehicle) { it.copy(obd = true, adapterId = adapter.id) }
         }
+        return id
     }
 
-    /** Forgets the adapter (OBD stays on, waiting for a new one). */
-    suspend fun forget() {
-        calibration.load(1f, 0)
-        savedCount = 0
-        forgetSettings()
+    fun rename(adapterId: Long, name: String) = scope.launch {
+        settings.update { s -> s.withAdapters(s.adapters.map { if (it.id == adapterId) it.copy(name = name) else it }) }
     }
 
-    private suspend fun forgetSettings() = settings.update {
-        it.copy(obdAddress = null, obdName = null, obdTransport = null, obdProfile = null, obdCheckedAt = 0, obdScale = 1f, obdScaleCount = 0)
+    /** Removes an adapter; the cars that used it are set to none (they pick another in the Garage). */
+    suspend fun forget(adapterId: Long) = settings.update { s ->
+        val users = s.vehicles.filter { s.adapterFor(it.id)?.id == adapterId }.map { it.id }.toSet()
+        var next = s.withAdapters(s.adapters.filter { it.id != adapterId })
+        for (v in users) next = next.withVehicle(v) { it.copy(obd = false, adapterId = null) }
+        next
     }
 
     companion object {

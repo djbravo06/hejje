@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.canis.hejje.R
+import com.canis.hejje.ui.Routes
 import com.canis.hejje.data.SettingsData
 import com.canis.hejje.domain.BtDevice
 import com.canis.hejje.domain.Garage
@@ -189,7 +190,7 @@ private fun NewVehicleDialog(onDismiss: () -> Unit, onAdd: (VehicleKind, String)
 
 /** One vehicle: its type, name, Bluetooth devices, and how its drives start and end. */
 @Composable
-fun VehicleScreen(id: Long, onBack: () -> Unit) {
+fun VehicleScreen(id: Long, onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     val container = LocalContainer.current
     val context = LocalContext.current
     val s by container.settings.data.collectAsStateWithLifecycle()
@@ -283,9 +284,10 @@ fun VehicleScreen(id: Long, onBack: () -> Unit) {
             item(key = "style") {
                 SectionTitle(stringResource(R.string.detail_style), Modifier.padding(horizontal = ScreenPadding).padding(top = 16.dp))
                 SettingRow(stringResource(R.string.settings_sensitivity), stringResource(sensitivityLabels[v.sensitivity.coerceIn(0, 2)])) { sensitivityPicker = true }
-                if (v.kind == VehicleKind.CAR && s.obdEnabled) {
-                    SwitchRow(stringResource(R.string.vehicle_obd), stringResource(R.string.vehicle_obd_summary), v.obd) { on -> save { it.copy(obd = on) } }
-                }
+            }
+            if (v.kind == VehicleKind.CAR && s.obdEnabled) item(key = "engine") {
+                val f = com.canis.hejje.ui.rememberFormatter(s.miles)
+                CarEngineSection(v, s, s.miles, f.distanceUnit, onAddAdapter = { onOpen(Routes.obdAdd(v.id)) })
             }
             item(key = "archive") {
                 Spacer(Modifier.size(16.dp))

@@ -12,7 +12,6 @@ import com.canis.hejje.data.toPlace
 import com.canis.hejje.domain.Places
 import com.canis.hejje.domain.Segment
 import com.canis.hejje.domain.SegmentData
-import com.canis.hejje.obd.FuelType
 import com.canis.hejje.obd.ObdRows
 import com.canis.hejje.obd.ObdTrack
 import com.canis.hejje.domain.ProcessorConfig
@@ -67,7 +66,7 @@ class TripFinalizer(
             }
             return@withContext null
         }
-        val segment = withObd(processed, session, s)
+        val segment = withObd(processed, session, s, vehicle.id)
         val tripId = trips.addRecording(segment, s.mergeGapMs, s.minTripM, vehicle.id, passenger)
         val distance = segment.data.profile.dist.sum().toDouble().roundToLong().toString()
         when {
@@ -97,14 +96,14 @@ class TripFinalizer(
     }
 
     /** The segment with the car's readings from this recording added, when there are any. */
-    private suspend fun withObd(segment: Segment, session: String, s: com.canis.hejje.data.SettingsData): Segment {
+    private suspend fun withObd(segment: Segment, session: String, s: com.canis.hejje.data.SettingsData, vehicleId: Long): Segment {
         val rows = obd?.points(session).orEmpty()
         if (rows.isEmpty()) return segment
         val p = segment.data.profile
-        val fuel = FuelType.entries.getOrElse(s.fuelType) { FuelType.PETROL }
+        // The engine settings of the car the trip was made in.
+        val car = s.car(vehicleId)
         val track = ObdTrack.build(
-            ObdRows.samples(rows), segment.start, p.stepMs, p.size, fuel, s.engineCc, ObdRows.health(rows),
-            com.canis.hejje.obd.RpmLimit.of(s.maxRpm),
+            ObdRows.samples(rows), segment.start, p.stepMs, p.size, car.fuel, car.engineCc, ObdRows.health(rows), car.rpmLimit,
         )
             ?: return segment
         val d = segment.data

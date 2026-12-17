@@ -51,6 +51,21 @@ data class Vehicle(
     val obd: Boolean = true,
     /** Sold or no longer used: kept for its trips, left out of pickers. */
     val archived: Boolean = false,
+    /** Cars: the adapter from Settings › OBD used on its drives (null: the first one there). */
+    val adapterId: Long? = null,
+    // The engine, for fuel figures, RPM and the car screen. Null: the value set before cars had
+    // their own (see SettingsData.car).
+    val fuelType: Int? = null,
+    val engineCc: Int? = null,
+    val cylinders: Int? = null,
+    val maxRpm: Int? = null,
+    /** Fuel colours: auto-adjusted to this car's driving, or green and red set by hand. */
+    val fuelLearned: Boolean? = null,
+    val fuelGreen: Int? = null,
+    val fuelRed: Int? = null,
+    /** Wheel speed correction learned on this car's drives, and from how many readings. */
+    val speedScale: Float? = null,
+    val speedScaleCount: Int? = null,
 ) {
     val brakeThreshold: Float get() = floatArrayOf(3.6f, 3.0f, 2.5f)[sensitivity.coerceIn(0, 2)] * kind.eventFactor
     val accelThreshold: Float get() = floatArrayOf(3.2f, 2.7f, 2.3f)[sensitivity.coerceIn(0, 2)] * kind.eventFactor
