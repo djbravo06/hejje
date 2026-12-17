@@ -43,7 +43,7 @@ data class SettingsData(
     val backupUri: String? = null,
     val lastBackup: Long = 0,
     val backupKeep: Int = 4,
-    /** The folder backup: [BackupEvery.DAILY], [BackupEvery.WEEKLY] or [BackupEvery.MANUAL]. */
+    /** The folder backup: [BackupEvery.DAILY], [BackupEvery.WEEKLY], [BackupEvery.MONTHLY] or [BackupEvery.MANUAL]. */
     val backupEvery: Int = BackupEvery.WEEKLY,
     val zonesInApp: Boolean = false,
     val routeBySpeed: Boolean = true,
@@ -342,6 +342,7 @@ object BackupEvery {
     const val DAILY = 0
     const val WEEKLY = 1
     const val MANUAL = 2
+    const val MONTHLY = 3
 }
 
 /** Stop reminders: nothing, notifications only, or notifications and the spoken heads-up. */

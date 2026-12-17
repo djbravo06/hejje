@@ -47,7 +47,15 @@ import com.canis.hejje.widget.HejjeWidget
 import kotlinx.coroutines.launch
 
 /** The folder backup's choices, in [com.canis.hejje.data.BackupEvery] order. */
-private val backupEveryLabels = listOf(R.string.backup_daily, R.string.backup_weekly, R.string.backup_manual_folder)
+/** The folder backup's choices, in the order shown. */
+private val backupEveryLabels = listOf(
+    com.canis.hejje.data.BackupEvery.DAILY to R.string.backup_daily,
+    com.canis.hejje.data.BackupEvery.WEEKLY to R.string.backup_weekly,
+    com.canis.hejje.data.BackupEvery.MONTHLY to R.string.backup_monthly,
+    com.canis.hejje.data.BackupEvery.MANUAL to R.string.backup_manual_folder,
+)
+
+private fun backupEveryLabel(v: Int) = backupEveryLabels.firstOrNull { it.first == v }?.second ?: R.string.backup_weekly
 
 private enum class Picker { MERGE_GAP, MIN_TRIP, GPS, UNITS, THEME, CACHE, SUMMARY, KEEP, REMINDERS, BACKUP_EVERY }
 
@@ -183,7 +191,7 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                     chevron = true,
                 ) { onOpen(Routes.GITHUB) }
                 if (s.backupUri != null) {
-                    SettingRow(stringResource(R.string.backup_how_often), stringResource(backupEveryLabels[s.backupEvery.coerceIn(0, 2)])) { picker = Picker.BACKUP_EVERY }
+                    SettingRow(stringResource(R.string.backup_how_often), stringResource(backupEveryLabel(s.backupEvery))) { picker = Picker.BACKUP_EVERY }
                     val done = stringResource(R.string.settings_backup_done)
                     val failed = stringResource(R.string.settings_backup_failed)
                     SettingRow(stringResource(R.string.settings_backup_now)) {
@@ -238,7 +246,7 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
             s.stopReminders, { v -> set { it.copy(stopReminders = v) } }, { picker = null },
         )
         Picker.BACKUP_EVERY -> ChoiceDialog(
-            stringResource(R.string.backup_how_often), backupEveryLabels.mapIndexed { i, l -> i to stringResource(l) }, s.backupEvery.coerceIn(0, 2),
+            stringResource(R.string.backup_how_often), backupEveryLabels.map { (v, l) -> v to stringResource(l) }, s.backupEvery,
             { v ->
                 set { it.copy(backupEvery = v) }
                 com.canis.hejje.work.Work.scheduleBackup(context, v)

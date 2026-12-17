@@ -296,6 +296,33 @@ class ScreensTest {
         shot("health-activity")
     }
 
+    @Test fun githubBackup_sendAndBring_andDeletionsToConfirm() {
+        // Set as if connected (the phone's key store is not there in tests), with two trips deleted on another phone.
+        app.getSharedPreferences("github-backup", android.content.Context.MODE_PRIVATE).edit()
+            .putString("repo", "me/hejje-backup").putString("token", "sealed").putInt("pull", com.canis.hejje.data.PullFrequency.DAILY.ordinal)
+            .putLong("at", System.currentTimeMillis() - 3_600_000).putBoolean("ok", true).putInt("count", 6)
+            .putString("pending", """{"trips":{"t5":"MG Road → Nandi Hills","t6":"Nandi Hills → MG Road"}}""").commit()
+        app.container.github.reload()
+        awaitTrips()
+        rule.onNodeWithText("Settings").performClick()
+        await("Places and privacy")
+        rule.onNodeWithText("Backup").performClick()
+        await("GitHub backup")
+        rule.onNodeWithText("GitHub backup").performClick()
+        rule.onNodeWithText("Deleted on another phone").performScrollTo()
+        await("2 items were deleted on another phone")
+        shot("github-pending")
+        rule.onNodeWithText("Bring changes from GitHub").performScrollTo()
+        rule.onNodeWithText("Daily").assertExists()
+        rule.onNodeWithText("Sync now").performScrollTo()
+        shot("github-sync")
+        rule.onNodeWithText("Send to GitHub").performClick()
+        await("Monthly")
+        shot("github-push-choices")
+        app.getSharedPreferences("github-backup", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        app.container.github.reload()
+    }
+
     @Test fun settings_fuelColours_pickingAValueTurnsAutoAdjustOff() {
         runBlocking { app.container.settings.update { it.copy(obdEnabled = true, fuelLearned = true) } }
         awaitTrips()

@@ -356,7 +356,33 @@
     <string name="backup_after_trip">After each trip</string>
     <string name="backup_daily">Daily</string>
     <string name="backup_weekly">Weekly</string>
-    <string name="backup_manual">Only when I tap Back up now</string>
+    <string name="backup_manual">Off (only when I tap)</string>
+    <string name="backup_monthly">Monthly</string>
+    <string name="github_push">Send to GitHub</string>
+    <string name="github_pull">Bring changes from GitHub</string>
+    <string name="github_pull_note">For trips recorded or edited on another phone that backs up to the same repository. Deletions from there wait for you to confirm them here.</string>
+    <string name="github_sync_now">Sync now</string>
+    <string name="github_synced">Synced.</string>
+    <plurals name="github_pulled">
+        <item quantity="one">%d trip brought from GitHub.</item>
+        <item quantity="other">%d trips brought from GitHub.</item>
+    </plurals>
+    <plurals name="github_conflicts">
+        <item quantity="one">%d trip was edited on both phones; this phone\'s version was kept.</item>
+        <item quantity="other">%d trips were edited on both phones; this phone\'s version was kept.</item>
+    </plurals>
+    <string name="github_pending_title">Deleted on another phone</string>
+    <plurals name="github_pending_text">
+        <item quantity="one">%d item was deleted on another phone. Delete it here too?</item>
+        <item quantity="other">%d items were deleted on another phone. Delete them here too?</item>
+    </plurals>
+    <string name="github_pending_delete">Delete here too</string>
+    <string name="github_pending_keep">Keep</string>
+    <string name="notif_sync_title">Deleted on another phone</string>
+    <plurals name="notif_sync_deletes">
+        <item quantity="one">%d item waits for you to confirm deleting it here. Open Settings › Backup › GitHub backup.</item>
+        <item quantity="other">%d items wait for you to confirm deleting them here. Open Settings › Backup › GitHub backup.</item>
+    </plurals>
     <string name="backup_manual_folder">Only when I tap Back up now</string>
     <string name="settings_backup_now">Back up now</string>
     <string name="settings_backup_done">Backed up to the folder.</string>

@@ -105,14 +105,18 @@ object Work {
         com.canis.hejje.widget.WidgetRefresh.schedule(context)
     }
 
-    /** The folder backup every day or week, or none (backing up by hand). [policy] UPDATE: the choice changed. */
+    /** The folder backup every day, week or month, or none (backing up by hand). [policy] UPDATE: the choice changed. */
     fun scheduleBackup(context: Context, every: Int, policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) = runCatching {
         val wm = WorkManager.getInstance(context)
         if (every == com.canis.hejje.data.BackupEvery.MANUAL) {
             wm.cancelUniqueWork(BACKUP)
             return@runCatching
         }
-        val days = if (every == com.canis.hejje.data.BackupEvery.DAILY) 1L else 7L
+        val days = when (every) {
+            com.canis.hejje.data.BackupEvery.DAILY -> 1L
+            com.canis.hejje.data.BackupEvery.MONTHLY -> 30L
+            else -> 7L
+        }
         wm.enqueueUniquePeriodicWork(
             BACKUP, policy,
             PeriodicWorkRequestBuilder<BackupWorker>(days, TimeUnit.DAYS).setInitialDelay(1, TimeUnit.HOURS).build(),

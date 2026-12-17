@@ -104,6 +104,18 @@ class GithubBackupTest {
         }
 
         fun files(): Map<String, String> = trees.getValue(commits.getValue(head!!).first)
+
+        /** Another phone's commit: files added or replaced, or removed (null). */
+        fun change(changes: Map<String, ByteArray?>) {
+            val files = files().toMutableMap()
+            for ((p, bytes) in changes) {
+                if (bytes == null) files.remove(p) else files[p] = GithubBackup.blobSha(bytes).also { blobs[it] = bytes }
+            }
+            val tree = id().also { trees[it] = files }
+            head = id().also { commits[it] = tree to "other phone" }
+        }
+
+        fun bytes(path: String): ByteArray = blobs.getValue(files().getValue(path))
     }
 
     private object PlainVault : TokenVault {
@@ -234,5 +246,158 @@ class GithubBackupTest {
         val gh = github(FakeGithub(private = false))
         gh.save("me/backup", wifiOnly = false, token = "t")
         assertEquals(GithubBackup.Check.Failed(GithubBackup.Reason.PUBLIC), gh.test())
+    }
+
+    // ---- Two-way sync: another phone shares the repository (its commits are made on the fake) ----
+
+    private val backup get() = app.container.backup
+    private fun path(uuid: String) = "hejje/trips/$uuid.json.gz"
+    private suspend fun local(uuid: String) = app.container.trips.byUuid(uuid)
+
+    /** A trip file as another phone would write it: made here, then taken away again. */
+    private suspend fun tripFromElsewhere(uuid: String, hoursAgo: Long): ByteArray {
+        trip(uuid, hoursAgo)
+        val bytes = backup.files().getValue("trips/$uuid.json.gz")
+        app.container.trips.delete(local(uuid)!!.id)
+        return bytes
+    }
+
+    @Test fun pull_bringsTripsFromAnotherPhone_andPushLeavesThemThere() = runBlocking {
+        val fake = FakeGithub()
+        val gh = github(fake)
+        gh.save("me/backup", wifiOnly = true, token = "t")
+        trip("a", 6)
+        gh.sync()
+        val x = tripFromElsewhere("x", 3)
+        fake.change(mapOf(path("x") to x))
+
+        // Sending alone never removes what another phone added.
+        gh.sync()
+        assertTrue(path("x") in fake.files())
+        // Bringing adds it here; nothing is sent back for it.
+        val pulled = gh.pull()
+        assertEquals(1, pulled.pulled)
+        assertTrue(local("x") != null)
+        val head = fake.head
+        val again = gh.syncBoth()
+        assertEquals(0, again.added + again.changed + again.removed + again.pulled)
+        assertEquals(head, fake.head)
+    }
+
+    @Test fun edits_comeFromTheSideThatMadeThem_andThisPhoneWinsWhenBothEdited() = runBlocking {
+        val fake = FakeGithub()
+        val gh = github(fake)
+        gh.save("me/backup", wifiOnly = true, token = "t")
+        trip("a", 6)
+        gh.sync()
+        fun edited(note: String) = backup.encodeTrip(backup.decodeTrip(fake.bytes(path("a"))).copy(note = note, tags = listOf("Work")))
+
+        // Edited on the other phone only: brought here, note and tags.
+        fake.change(mapOf(path("a") to edited("from the other phone")))
+        assertEquals(0, gh.sync().changed)
+        assertEquals(1, gh.pull().pulled)
+        assertEquals("from the other phone", local("a")!!.note)
+        assertEquals(listOf("Work"), app.container.trips.tagNames(local("a")!!.id))
+
+        // Edited on both: this phone's version is kept and sent.
+        fake.change(mapOf(path("a") to edited("there")))
+        app.container.trips.setNote(local("a")!!.id, "here")
+        val both = gh.syncBoth()
+        assertEquals(1, both.conflicts)
+        assertEquals("here", local("a")!!.note)
+        assertEquals("here", backup.decodeTrip(fake.bytes(path("a"))).note)
+    }
+
+    @Test fun deletionsFromAnotherPhone_waitForConfirmation() = runBlocking {
+        val fake = FakeGithub()
+        val gh = github(fake)
+        gh.save("me/backup", wifiOnly = true, token = "t")
+        trip("a", 6); trip("b", 3)
+        gh.sync()
+
+        // Deleted on the other phone: kept here and asked about, and not sent back meanwhile.
+        fake.change(mapOf(path("b") to null))
+        val pulled = gh.pull()
+        assertEquals(1, pulled.pending)
+        assertTrue(local("b") != null)
+        assertEquals(setOf("b"), gh.pending.value.trips.keys)
+        gh.sync()
+        assertTrue(path("b") !in fake.files())
+
+        // Keep: sent to GitHub again.
+        gh.keepDeleted()
+        assertEquals(0, gh.pending.value.count)
+        gh.sync()
+        assertTrue(path("b") in fake.files())
+
+        // Deleted there again, and this time confirmed: gone here too, nothing more to send.
+        fake.change(mapOf(path("b") to null))
+        gh.pull()
+        gh.confirmDeletes()
+        assertEquals(null, local("b"))
+        assertEquals(0, gh.pending.value.count)
+        val after = gh.syncBoth()
+        assertEquals(0, after.added + after.changed + after.removed + after.pending)
+    }
+
+    @Test fun firstPull_onAPhoneWithTrips_onlyAdds() = runBlocking {
+        val fake = FakeGithub()
+        // The other phone's backup: trips a (with its own note) and x.
+        val other = github(fake)
+        other.save("me/backup", wifiOnly = true, token = "t")
+        trip("a", 6)
+        app.container.trips.setNote(local("a")!!.id, "other phone")
+        val x = tripFromElsewhere("x", 3)
+        other.sync()
+        fake.change(mapOf(path("x") to x))
+
+        // This phone joins with nothing in sync yet: it has a (another note) and c.
+        app.getSharedPreferences("github-backup", android.content.Context.MODE_PRIVATE).edit().clear().commit()
+        java.io.File(app.filesDir, "github-sync-base.json").delete()
+        app.container.trips.setNote(local("a")!!.id, "this phone")
+        trip("c", 1)
+        val gh = github(fake)
+        gh.save("me/backup", wifiOnly = true, token = "t")
+        val first = gh.pull()
+        assertEquals(1, first.pulled)
+        assertEquals(0, first.pending)
+        assertTrue(local("x") != null && local("c") != null)
+        assertEquals("this phone", local("a")!!.note)
+    }
+
+    @Test fun places_comeFromAnotherPhone_andTheirDeletionIsConfirmed() = runBlocking {
+        val fake = FakeGithub()
+        val gh = github(fake)
+        gh.save("me/backup", wifiOnly = true, token = "t")
+        app.container.db.zones().upsert(com.canis.hejje.data.db.ZoneEntity(0, "Home", 12.97, 77.59, 200.0))
+        trip("a", 6)
+        gh.sync()
+        val meta = backup.decodeMeta(fake.bytes("hejje/meta.json.gz"))
+        val gym = com.canis.hejje.domain.BackupZone("Gym", 12.95, 77.6, 150.0)
+        fake.change(mapOf("hejje/meta.json.gz" to backup.encodeMeta(meta.copy(zones = meta.zones + gym))))
+
+        gh.pull()
+        assertEquals(setOf("Home", "Gym"), app.container.db.zones().all().map { it.name }.toSet())
+        // Sending keeps it on GitHub too.
+        gh.sync()
+        assertEquals(2, backup.decodeMeta(fake.bytes("hejje/meta.json.gz")).zones.size)
+
+        // The other phone deletes the gym: asked here first.
+        val now = backup.decodeMeta(fake.bytes("hejje/meta.json.gz"))
+        fake.change(mapOf("hejje/meta.json.gz" to backup.encodeMeta(now.copy(zones = now.zones.filter { it.name != "Gym" }))))
+        assertEquals(1, gh.pull().pending)
+        assertEquals(2, app.container.db.zones().all().size)
+        gh.confirmDeletes()
+        assertEquals(listOf("Home"), app.container.db.zones().all().map { it.name })
+    }
+
+    @Test fun pullAndMonthlyChoicesAreKept() {
+        val gh = github(FakeGithub())
+        gh.save("me/backup", wifiOnly = true, token = "t")
+        gh.setFrequency(BackupFrequency.MONTHLY)
+        gh.setPull(PullFrequency.WEEKLY)
+        val again = github(FakeGithub()).config.value
+        assertEquals(BackupFrequency.MONTHLY, again.frequency)
+        assertEquals(PullFrequency.WEEKLY, again.pull)
     }
 }

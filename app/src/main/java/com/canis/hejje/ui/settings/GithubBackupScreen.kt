@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.canis.hejje.R
 import com.canis.hejje.data.BackupFrequency
+import com.canis.hejje.data.PullFrequency
 import com.canis.hejje.data.GithubBackup
 import com.canis.hejje.data.GithubError
 import com.canis.hejje.ui.components.HejjeCard
@@ -61,6 +62,7 @@ fun GithubBackupScreen(onBack: () -> Unit) {
     val github = container.github
     val config by github.config.collectAsStateWithLifecycle()
     val status by github.status.collectAsStateWithLifecycle()
+    val pending by github.pending.collectAsStateWithLifecycle()
     val settings by container.settings.data.collectAsStateWithLifecycle()
     val f = rememberFormatter(settings.miles)
     val scope = rememberCoroutineScope()
@@ -70,6 +72,7 @@ fun GithubBackupScreen(onBack: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
     var pickFrequency by remember { mutableStateOf(false) }
+    var pickPull by remember { mutableStateOf(false) }
     val reasons = mapOf(
         GithubBackup.Reason.BAD_TOKEN to stringResource(R.string.github_bad_token),
         GithubBackup.Reason.NOT_FOUND to stringResource(R.string.github_not_found),
@@ -80,13 +83,21 @@ fun GithubBackupScreen(onBack: () -> Unit) {
         GithubBackup.Reason.NO_VAULT to stringResource(R.string.github_no_vault),
         GithubBackup.Reason.RATE_LIMIT to stringResource(R.string.github_rate_limit),
     )
-    val frequencies = BackupFrequency.entries.map { it to stringResource(frequencyLabel(it)) }
+    val frequencies = listOf(BackupFrequency.AFTER_TRIP, BackupFrequency.DAILY, BackupFrequency.WEEKLY, BackupFrequency.MONTHLY, BackupFrequency.MANUAL)
+        .map { it to stringResource(frequencyLabel(it)) }
+    val pulls = listOf(PullFrequency.DAILY, PullFrequency.WEEKLY, PullFrequency.MONTHLY, PullFrequency.OFF).map { it to stringResource(pullLabel(it)) }
     val res = androidx.compose.ui.platform.LocalResources.current
     fun partText(n: Int) = res.getQuantityString(R.plurals.github_partial, n, n)
     val okText = stringResource(R.string.github_connected, repo)
     val upToDate = stringResource(R.string.github_up_to_date)
     val backedUp = stringResource(R.string.github_backed_up)
     val restoredText = stringResource(R.string.github_restored)
+    val syncedText = stringResource(R.string.github_synced)
+    fun syncText(s: GithubBackup.Synced): String = listOfNotNull(
+        if (s.pulled > 0) res.getQuantityString(R.plurals.github_pulled, s.pulled, s.pulled) else syncedText,
+        if (s.conflicts > 0) res.getQuantityString(R.plurals.github_conflicts, s.conflicts, s.conflicts) else null,
+        if (s.left > 0) partText(s.left) else null,
+    ).joinToString(" ")
     fun reasonOf(code: String) = runCatching { reasons[GithubBackup.Reason.valueOf(code)] }.getOrNull() ?: code
     // "PARTIAL:120": a big backup goes in parts; this many files are still to send.
     val left = status.message.takeIf { it.startsWith(GithubBackup.Reason.PARTIAL.name + ":") }?.substringAfter(':')?.toIntOrNull()
@@ -156,10 +167,42 @@ fun GithubBackupScreen(onBack: () -> Unit) {
                     },
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (pending.count > 0) {
+                    HejjeCard(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                        Text(stringResource(R.string.github_pending_title), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            res.getQuantityString(R.plurals.github_pending_text, pending.count, pending.count),
+                            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp),
+                        )
+                        val names = (pending.trips.values + pending.zones.values + pending.roads.values).filter { it.isNotBlank() }
+                        if (names.isNotEmpty()) {
+                            Text(
+                                names.take(3).joinToString(" · ") + if (names.size > 3) " …" else "",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
+                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(enabled = !busy, onClick = { busy = true; scope.launch { github.confirmDeletes(); busy = false } }) {
+                                Text(stringResource(R.string.github_pending_delete))
+                            }
+                            OutlinedButton(enabled = !busy, onClick = { busy = true; scope.launch { github.keepDeleted(); busy = false } }) {
+                                Text(stringResource(R.string.github_pending_keep))
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
-                SettingRow(stringResource(R.string.backup_how_often), stringResource(frequencyLabel(config.frequency)), inset = 0.dp) {
+                SettingRow(stringResource(R.string.github_push), stringResource(frequencyLabel(config.frequency)), inset = 0.dp) {
                     pickFrequency = true
                 }
+                SettingRow(stringResource(R.string.github_pull), stringResource(pullLabel(config.pull)), inset = 0.dp) {
+                    pickPull = true
+                }
+                Text(
+                    stringResource(R.string.github_pull_note), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(enabled = !busy, onClick = {
                         busy = true
@@ -183,6 +226,21 @@ fun GithubBackupScreen(onBack: () -> Unit) {
                         busy = true
                         scope.launch {
                             result = try {
+                                val s = github.syncBoth()
+                                if (s.left > 0) github.scheduleNext()
+                                syncText(s)
+                            } catch (e: IOException) {
+                                reasonOf(github.status.value.message)
+                            }
+                            busy = false
+                        }
+                    }) { Text(stringResource(R.string.github_sync_now)) }
+                }
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(enabled = !busy, onClick = {
+                        busy = true
+                        scope.launch {
+                            result = try {
                                 val r = github.restore()
                                 String.format(restoredText, r.added, r.duplicates)
                             } catch (e: GithubError) {
@@ -200,8 +258,14 @@ fun GithubBackupScreen(onBack: () -> Unit) {
             }
             if (pickFrequency) {
                 ChoiceDialog(
-                    stringResource(R.string.backup_how_often), frequencies, config.frequency,
+                    stringResource(R.string.github_push), frequencies, config.frequency,
                     onSelect = { github.setFrequency(it) }, onDismiss = { pickFrequency = false },
+                )
+            }
+            if (pickPull) {
+                ChoiceDialog(
+                    stringResource(R.string.github_pull), pulls, config.pull,
+                    onSelect = { github.setPull(it) }, onDismiss = { pickPull = false },
                 )
             }
         }
@@ -212,5 +276,13 @@ private fun frequencyLabel(f: BackupFrequency) = when (f) {
     BackupFrequency.AFTER_TRIP -> R.string.backup_after_trip
     BackupFrequency.DAILY -> R.string.backup_daily
     BackupFrequency.WEEKLY -> R.string.backup_weekly
+    BackupFrequency.MONTHLY -> R.string.backup_monthly
     BackupFrequency.MANUAL -> R.string.backup_manual
+}
+
+private fun pullLabel(f: PullFrequency) = when (f) {
+    PullFrequency.DAILY -> R.string.backup_daily
+    PullFrequency.WEEKLY -> R.string.backup_weekly
+    PullFrequency.MONTHLY -> R.string.backup_monthly
+    PullFrequency.OFF -> R.string.backup_manual
 }

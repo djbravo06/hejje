@@ -89,6 +89,61 @@ class BackupManager(
         out
     }
 
+    // ---- Two-way GitHub sync: the parts of the backup files, item by item ----
+
+    @OptIn(ExperimentalSerializationApi::class)
+    fun decodeMeta(bytes: ByteArray): BackupFile = HejjeJson.decodeFromStream(BackupFile.serializer(), GZIPInputStream(bytes.inputStream()))
+
+    @OptIn(ExperimentalSerializationApi::class)
+    fun encodeMeta(meta: BackupFile): ByteArray =
+        java.io.ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { HejjeJson.encodeToStream(BackupFile.serializer(), meta, it) } }.toByteArray()
+
+    @OptIn(ExperimentalSerializationApi::class)
+    fun decodeTrip(bytes: ByteArray): BackupTrip = HejjeJson.decodeFromStream(BackupTrip.serializer(), GZIPInputStream(bytes.inputStream()))
+
+    @OptIn(ExperimentalSerializationApi::class)
+    fun encodeTrip(t: BackupTrip): ByteArray =
+        java.io.ByteArrayOutputStream().also { o -> GZIPOutputStream(o).use { HejjeJson.encodeToStream(BackupTrip.serializer(), t, it) } }.toByteArray()
+
+    /** A trip from another phone: added, or replacing the one with its uuid. False if it has no drive in it. */
+    suspend fun applyTrip(t: BackupTrip): Boolean {
+        val segs = t.segments.map { Segment(it.start, it.end, it.data) }.filter { it.end > it.start }
+        if (segs.isEmpty()) return false
+        if (trips.byUuid(t.uuid) == null) {
+            // The same drive already here under another id (an earlier import) is not added twice.
+            val known = trips.all().map { Known(it.uuid, it.startTime, it.endTime) }
+            if (isDuplicate(known, t.uuid, segs.minOf { it.start }, segs.maxOf { it.end })) return false
+        }
+        trips.applyFromBackup(t.uuid, segs, t.note, t.startPlace, t.endPlace, t.tags, t.vehicleId, t.passenger)
+        return true
+    }
+
+    /** "Indiranagar → MG Road", to name a trip in a question. */
+    suspend fun tripTitle(uuid: String): String? = trips.byUuid(uuid)?.let { t ->
+        listOfNotNull(t.startPlace?.substringBefore(','), t.endPlace?.substringBefore(',')).joinToString(" → ").ifEmpty { null }
+    }
+
+    suspend fun deleteTripByUuid(uuid: String) {
+        trips.byUuid(uuid)?.let { trips.delete(it.id) }
+    }
+
+    /** Adds places, saved segments and tags from another phone (only ones not here yet). */
+    suspend fun addMeta(zones: List<BackupZone>, roads: List<BackupRoadSegment>, tags: List<String>) {
+        tags.forEach { trips.createTag(it) }
+        val haveRoads = db.roadSegments().all().map { roadKey(it.aLat, it.aLon, it.bLat, it.bLon) }.toSet()
+        roads.filter { roadKey(it.aLat, it.aLon, it.bLat, it.bLon) !in haveRoads }
+            .forEach { db.roadSegments().upsert(RoadSegmentEntity(name = it.name, aLat = it.aLat, aLon = it.aLon, bLat = it.bLat, bLon = it.bLon, createdAt = System.currentTimeMillis())) }
+        val haveZones = db.zones().all().map { zoneKey(it.lat, it.lon, it.radiusM) }.toSet()
+        zones.filter { zoneKey(it.lat, it.lon, it.radiusM) !in haveZones }
+            .forEach { db.zones().upsert(ZoneEntity(0, it.name, it.lat, it.lon, it.radiusM, it.icon, it.hide, it.tag, it.rating, it.purpose)) }
+    }
+
+    /** Deletes places and saved segments by their keys ([zoneKey], [roadKey]). */
+    suspend fun deleteMeta(zoneKeys: Set<String>, roadKeys: Set<String>) {
+        db.zones().all().filter { zoneKey(it.lat, it.lon, it.radiusM) in zoneKeys }.forEach { db.zones().delete(it.id) }
+        db.roadSegments().all().filter { roadKey(it.aLat, it.aLon, it.bLat, it.bLon) in roadKeys }.forEach { db.roadSegments().delete(it.id) }
+    }
+
     /** Restores from files made by [files]: adds the trips not already here, the places and tags. */
     @OptIn(ExperimentalSerializationApi::class)
     suspend fun restoreFiles(files: Map<String, ByteArray>): ImportResult = withContext(Dispatchers.IO) {
@@ -218,6 +273,9 @@ class BackupManager(
 
         /** Paths of the separate-files backup ([files]). */
         const val META_FILE = "meta.json.gz"
+        /** What tells two places, or two saved segments, apart when syncing. */
+        fun zoneKey(lat: Double, lon: Double, radiusM: Double) = "$lat,$lon,$radiusM"
+        fun roadKey(aLat: Double, aLon: Double, bLat: Double, bLon: Double) = "$aLat,$aLon,$bLat,$bLon"
         const val TRIPS_DIR = "trips/"
     }
 }

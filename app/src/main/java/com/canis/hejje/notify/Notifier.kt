@@ -265,6 +265,23 @@ class Notifier(private val context: Context) {
         )
     }
 
+    /** Another phone deleted trips or places; they wait here until the person confirms. */
+    fun syncDeletes(count: Int) {
+        val text = context.resources.getQuantityString(R.plurals.notif_sync_deletes, count, count)
+        notify(
+            ID_SYNC,
+            NotificationCompat.Builder(context, CH_BACKUP)
+                .setSmallIcon(R.drawable.ic_stat_hejje)
+                .setColor(ContextCompat.getColor(context, R.color.accent))
+                .setContentTitle(context.getString(R.string.notif_sync_title))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(open(requestCode = 10))
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
     /** The drive was saved after standing still; recording carries on if the vehicle moves on. */
     fun watching(): Notification {
         val stop = PendingIntent.getBroadcast(
@@ -349,6 +366,7 @@ class Notifier(private val context: Context) {
         const val ID_LOCATION = 4
         const val ID_REPLAY = 7
         const val ID_BACKUP = 9
+        const val ID_SYNC = 10
         const val CH_BACKUP = "backup"
         const val CH_REPLAY = "replay"
         const val EXTRA_OPEN_REPLAY = "open_replay"

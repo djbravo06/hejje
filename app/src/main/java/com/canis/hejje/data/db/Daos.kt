@@ -51,6 +51,9 @@ interface TripDao {
     @Update
     suspend fun update(trip: TripEntity)
 
+    @Query("SELECT * FROM trips WHERE uuid = :uuid LIMIT 1")
+    suspend fun byUuid(uuid: String): TripEntity?
+
     @Query("DELETE FROM trips WHERE id = :id")
     suspend fun delete(id: Long)
 

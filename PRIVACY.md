@@ -58,10 +58,13 @@ The app uses the internet for these things only:
    rough position each hour, rounded to about 10 km. The finished video stays on your phone
    until you share or save it. Private places are cut out of the video's route, as in share cards.
 4. **GitHub backup**, only if you turn it on in Settings with your own GitHub repository and access
-   token. After each trip (or daily or weekly, as you choose), the app sends your trips (routes,
-   times, notes, tags, vehicle), places, vehicles and settings to that repository on [GitHub](https://github.com), which you own and should keep
-   private. The token is stored encrypted on your phone and is sent only to GitHub. Turning it off
-   forgets the token; what is already in the repository stays there until you delete it on GitHub.
+   token. After each trip (or daily, weekly or monthly, as you choose), the app sends your trips
+   (routes, times, notes, tags, vehicle), places, vehicles and settings to that repository on [GitHub](https://github.com), which you own and should keep
+   private. If you also turn on bringing changes from GitHub, the app downloads from that same
+   repository the trips, places and saved segments another phone of yours added or changed there;
+   anything deleted there is only deleted on this phone after you confirm it. The token is stored
+   encrypted on your phone and is sent only to GitHub. Turning it off forgets the token; what is
+   already in the repository stays there until you delete it on GitHub.
 
 These services have their own privacy policies:
 [GitHub](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement),

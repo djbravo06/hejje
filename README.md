@@ -85,8 +85,8 @@
 - What leaves the phone: map tiles, and, only if "Look up place names" is on, points sent to OpenStreetMap to find their names, and the text of a map search.
 - Export everything to one file, import a backup or GPX, or delete it all from Settings.
 - Optional automatic backups, both keeping each trip's vehicle:
-  - to a folder on the phone (daily, weekly or by hand)
-  - to a private GitHub repository of yours (after each trip, daily, weekly or by hand). The access token is stored encrypted on the phone.
+  - to a folder on the phone (daily, weekly, monthly or by hand)
+  - to a private GitHub repository of yours: send after each trip, daily, weekly or monthly, and optionally bring back what another phone of yours changed there (two-way sync; deletions from there are only applied after you confirm). The access token is stored encrypted on the phone.
 
 Full details: [Privacy policy](PRIVACY.md).
 

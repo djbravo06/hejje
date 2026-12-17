@@ -159,6 +159,31 @@ class TripRepository(
         return id
     }
 
+    suspend fun byUuid(uuid: String): TripEntity? = dao.byUuid(uuid)
+
+    /**
+     * A trip as another phone saved it (two-way GitHub sync): replaces the one here with the same
+     * uuid (keeping its id), or adds it.
+     */
+    suspend fun applyFromBackup(
+        uuid: String,
+        segments: List<Segment>,
+        note: String,
+        startPlace: String?,
+        endPlace: String?,
+        tags: List<String>,
+        vehicleId: Long?,
+        passenger: Boolean,
+    ): Long {
+        val existing = dao.byUuid(uuid) ?: return insertTrip(uuid, segments, note, startPlace, endPlace, tags, vehicleId, passenger)
+        val id = save(existing, uuid, segments, vehicleId, passenger)
+        dao.trip(id)?.let { dao.update(it.copy(note = note, startPlace = startPlace, endPlace = endPlace)) }
+        val now = tagNames(id).toSet()
+        (now - tags.toSet()).forEach { setTag(id, it, false) }
+        (tags.toSet() - now).forEach { setTag(id, it, true) }
+        return id
+    }
+
     suspend fun delete(id: Long): Undo? {
         val before = bundle(id) ?: return null
         dao.delete(id)
