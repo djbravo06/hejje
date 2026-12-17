@@ -56,7 +56,7 @@ class BackupManager(
             trips = trips.all().map { t ->
                 BackupTrip(
                     t.uuid, t.note, t.startPlace, t.endPlace, trips.tagNames(t.id),
-                    trips.segments(t.id).map { BackupSegment(it.start, it.end, it.data) },
+                    trips.segments(t.id).map { BackupSegment(it.start, it.end, it.data) }, t.vehicleId, t.passenger,
                 )
             },
         )
@@ -80,7 +80,10 @@ class BackupManager(
         val out = LinkedHashMap<String, ByteArray>()
         out[META_FILE] = gz { HejjeJson.encodeToStream(BackupFile.serializer(), meta, it) }
         for (t in trips.all()) {
-            val trip = BackupTrip(t.uuid, t.note, t.startPlace, t.endPlace, trips.tagNames(t.id), trips.segments(t.id).map { BackupSegment(it.start, it.end, it.data) })
+            val trip = BackupTrip(
+                t.uuid, t.note, t.startPlace, t.endPlace, trips.tagNames(t.id),
+                trips.segments(t.id).map { BackupSegment(it.start, it.end, it.data) }, t.vehicleId, t.passenger,
+            )
             out[TRIPS_DIR + t.uuid + ".json.gz"] = gz { HejjeJson.encodeToStream(BackupTrip.serializer(), trip, it) }
         }
         out
@@ -137,17 +140,18 @@ class BackupManager(
         val zones = db.zones().all()
         file.zones.filter { z -> zones.none { it.lat == z.lat && it.lon == z.lon && it.radiusM == z.radiusM } }
             .forEach { db.zones().upsert(ZoneEntity(0, it.name, it.lat, it.lon, it.radiusM, it.icon, it.hide, it.tag, it.rating, it.purpose)) }
+        // The vehicles first, so restored trips find theirs (and are worked out for the right kind).
+        if (file.settings.isNotEmpty()) settings.import(file.settings)
         for (t in file.trips) {
             val segs = t.segments.map { Segment(it.start, it.end, it.data) }.filter { it.end > it.start }
             if (segs.isEmpty()) { failed++; continue }
             val start = segs.minOf { it.start }
             val end = segs.maxOf { it.end }
             if (isDuplicate(known, t.uuid, start, end)) { duplicates++; continue }
-            runCatching { trips.insertTrip(t.uuid, segs, t.note, t.startPlace, t.endPlace, t.tags) }
+            runCatching { trips.insertTrip(t.uuid, segs, t.note, t.startPlace, t.endPlace, t.tags, t.vehicleId, t.passenger) }
                 .onSuccess { added++; known += Known(t.uuid, start, end) }
                 .onFailure { failed++ }
         }
-        if (file.settings.isNotEmpty()) settings.import(file.settings)
         return ImportResult(added, duplicates, failed)
     }
 

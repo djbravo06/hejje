@@ -75,6 +75,6 @@ class AppContainer(val app: Application) {
     }
 
     fun scheduleWork() {
-        runCatching { Work.schedule(app) }
+        runCatching { Work.schedule(app, settings.current.backupEvery) }
     }
 }

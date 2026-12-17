@@ -44,6 +44,9 @@ data class BackupTrip(
     val endPlace: String? = null,
     val tags: List<String> = emptyList(),
     val segments: List<BackupSegment> = emptyList(),
+    /** The Garage vehicle (null in backups made before vehicles: the first car). */
+    val vehicleId: Long? = null,
+    val passenger: Boolean = false,
 )
 
 @Serializable

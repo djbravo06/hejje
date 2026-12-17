@@ -8,15 +8,18 @@ import androidx.core.content.edit
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.canis.hejje.HejjeApp
 import com.canis.hejje.data.db.TripWithTags
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -89,8 +92,17 @@ class KeystoreVault : TokenVault {
     }
 }
 
-/** A GitHub reply that is not a success; [code] is the HTTP status. */
-class GithubError(val code: Int, message: String) : IOException(message)
+/**
+ * A GitHub reply that is not a success; [code] is the HTTP status. [rateLimited]: GitHub asks to
+ * slow down (try again later, nothing is wrong with the token or the repository).
+ */
+class GithubError(val code: Int, message: String, val rateLimited: Boolean = false) : IOException(message)
+
+/** The repository became public: nothing more is sent to it. */
+class PublicRepoError : IOException("Repository is public")
+
+/** How often the trips are backed up to GitHub. Ordinals are stored: only add at the end. */
+enum class BackupFrequency { AFTER_TRIP, DAILY, WEEKLY, MANUAL }
 
 /** The few GitHub REST calls the backup needs. */
 class GithubApi(private val http: OkHttpClient, private val token: String, private val base: String = "https://api.github.com") {
@@ -105,7 +117,11 @@ class GithubApi(private val http: OkHttpClient, private val token: String, priva
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) {
                 val msg = runCatching { Json.parseToJsonElement(text).jsonObject["message"]?.jsonPrimitive?.contentOrNull }.getOrNull()
-                throw GithubError(r.code, msg ?: "HTTP ${r.code}")
+                // GitHub's primary and secondary rate limits: 429, or 403 with these signs.
+                val limited = r.code == 429 || r.code == 403 && (
+                    r.header("x-ratelimit-remaining") == "0" || r.header("retry-after") != null || msg?.contains("rate limit", ignoreCase = true) == true
+                    )
+                throw GithubError(r.code, msg ?: "HTTP ${r.code}", limited)
             }
             return if (text.isBlank()) null else Json.parseToJsonElement(text)
         }
@@ -129,7 +145,12 @@ class GithubBackup(
     private val vault: TokenVault = KeystoreVault(),
     private val base: String = "https://api.github.com",
 ) {
-    data class Config(val repo: String = "", val wifiOnly: Boolean = true, val hasToken: Boolean = false) {
+    data class Config(
+        val repo: String = "",
+        val wifiOnly: Boolean = true,
+        val hasToken: Boolean = false,
+        val frequency: BackupFrequency = BackupFrequency.AFTER_TRIP,
+    ) {
         val on: Boolean get() = repo.isNotBlank() && hasToken
     }
 
@@ -141,7 +162,7 @@ class GithubBackup(
         data class Failed(val reason: Reason) : Check
     }
 
-    enum class Reason { BAD_TOKEN, NOT_FOUND, NO_WRITE, PUBLIC, BAD_REPO, NETWORK, NO_VAULT }
+    enum class Reason { BAD_TOKEN, NOT_FOUND, NO_WRITE, PUBLIC, BAD_REPO, NETWORK, NO_VAULT, RATE_LIMIT, PARTIAL }
 
     private val prefs = context.getSharedPreferences("github-backup", Context.MODE_PRIVATE)
     // GitHub's answers must be fresh: the app's web cache would serve an old commit for a minute.
@@ -153,7 +174,10 @@ class GithubBackup(
     private val _status = MutableStateFlow(readStatus())
     val status: StateFlow<Status> = _status
 
-    private fun readConfig() = Config(prefs.getString(REPO, "").orEmpty(), prefs.getBoolean(WIFI, true), prefs.contains(TOKEN))
+    private fun readConfig() = Config(
+        prefs.getString(REPO, "").orEmpty(), prefs.getBoolean(WIFI, true), prefs.contains(TOKEN),
+        BackupFrequency.entries.getOrElse(prefs.getInt(FREQ, 0)) { BackupFrequency.AFTER_TRIP },
+    )
     private fun readStatus() = Status(prefs.getLong(AT, 0), prefs.getBoolean(OK, true), prefs.getString(MSG, "").orEmpty(), prefs.getInt(COUNT, 0))
 
     private fun token(): String? = prefs.getString(TOKEN, null)?.let(vault::open)
@@ -166,7 +190,15 @@ class GithubBackup(
             if (sealed != null) putString(TOKEN, sealed)
         }
         _config.value = readConfig()
+        schedulePeriodic()
         return null
+    }
+
+    /** How often to back up; the regular check follows it. */
+    fun setFrequency(f: BackupFrequency) {
+        prefs.edit { putInt(FREQ, f.ordinal) }
+        _config.value = readConfig()
+        schedulePeriodic()
     }
 
     /** Turns the GitHub backup off and forgets the token. */
@@ -174,7 +206,11 @@ class GithubBackup(
         prefs.edit { remove(TOKEN).remove(REPO).remove(AT).remove(OK).remove(MSG).remove(COUNT) }
         _config.value = readConfig()
         _status.value = readStatus()
-        WorkManager.getInstance(context).cancelUniqueWork(WORK)
+        runCatching {
+            WorkManager.getInstance(context).cancelUniqueWork(WORK)
+            WorkManager.getInstance(context).cancelUniqueWork(PERIODIC)
+            WorkManager.getInstance(context).cancelUniqueWork(NEXT)
+        }
     }
 
     /** "https://github.com/me/hejje-backup" or "me/hejje-backup" become "me/hejje-backup". */
@@ -205,18 +241,24 @@ class GithubBackup(
         result
     }
 
-    /** The outcome of one backup: files added, changed and removed (0, 0, 0: already up to date). */
-    data class Synced(val added: Int, val changed: Int, val removed: Int, val trips: Int)
+    /**
+     * The outcome of one backup: files added, changed and removed (0, 0, 0: already up to date).
+     * [left]: files still to send (a big first backup goes in parts, to stay within GitHub's limits).
+     */
+    data class Synced(val added: Int, val changed: Int, val removed: Int, val trips: Int, val left: Int = 0)
 
-    /** Sends what changed since the last backup, as one commit. */
+    /** Sends what changed since the last backup, in commits of up to [CHUNK] files. */
     suspend fun sync(): Synced = lock.withLock {
         withContext(Dispatchers.IO) {
             try {
                 val result = syncNow()
-                record(true, "", result.trips)
+                record(true, if (result.left > 0) "${Reason.PARTIAL.name}:${result.left}" else "", result.trips)
                 result
+            } catch (e: PublicRepoError) {
+                record(false, Reason.PUBLIC.name, _status.value.trips)
+                throw e
             } catch (e: GithubError) {
-                record(false, if (e.code == 401) Reason.BAD_TOKEN.name else if (e.code == 404 || e.code == 403) Reason.NOT_FOUND.name else (e.message ?: ""), _status.value.trips)
+                record(false, reasonOf(e).name, _status.value.trips)
                 throw e
             } catch (e: IOException) {
                 record(false, Reason.NETWORK.name, _status.value.trips)
@@ -228,45 +270,66 @@ class GithubBackup(
     private suspend fun syncNow(): Synced {
         val repo = _config.value.repo
         val api = api() ?: throw GithubError(401, "No token")
-        val branch = branchOf(api, repo)
-        val head = headOf(api, repo, branch)
-        val tree = api.call("GET", "/repos/$repo/git/commits/$head")!!.jsonObject["tree"]!!.jsonObject["sha"]!!.jsonPrimitive.content
+        // Checked each time: a repository made public later gets nothing more.
+        val branch = branchOf(api, repo, needPrivate = true)
+        var head = headOf(api, repo, branch)
+        var tree = api.call("GET", "/repos/$repo/git/commits/$head")!!.jsonObject["tree"]!!.jsonObject["sha"]!!.jsonPrimitive.content
         val remote = treeOf(api, repo, tree)
         val local = backup.files().mapKeys { DIR + it.key }
-        val items = ArrayList<JsonObject>()
+        val trips = local.keys.count { it.startsWith(DIR + BackupManager.TRIPS_DIR) }
+        val toSend = local.filter { (path, bytes) -> remote[path] != blobSha(bytes) }.keys.toList()
+        // Trips deleted on the phone leave the backup too (their history stays in the repository).
+        val gone = remote.keys.filter { it.startsWith(DIR + BackupManager.TRIPS_DIR) && it !in local }
+        if (toSend.isEmpty() && gone.isEmpty()) return Synced(0, 0, 0, trips)
+        val now = toSend.take(MAX_PER_RUN)
+        // A big backup is paced: GitHub limits how many files may be created per minute.
+        val pace = if (toSend.size > CHUNK) PACE_MS else 0L
         var added = 0
         var changed = 0
-        for ((path, bytes) in local) {
-            val sha = blobSha(bytes)
-            val was = remote[path]
-            if (was == sha) continue
-            api.call("POST", "/repos/$repo/git/blobs", buildJsonObject { put("content", Base64.encodeToString(bytes, Base64.NO_WRAP)); put("encoding", "base64") })
-            items += buildJsonObject { put("path", path); put("mode", "100644"); put("type", "blob"); put("sha", sha) }
-            if (was == null) added++ else changed++
-        }
-        // Trips deleted on the phone leave the backup too (their history stays in the repository).
         var removed = 0
-        for (path in remote.keys) if (path.startsWith(DIR + BackupManager.TRIPS_DIR) && path !in local) {
-            items += buildJsonObject { put("path", path); put("mode", "100644"); put("type", "blob"); put("sha", JsonNull) }
-            removed++
+        for ((index, part) in now.chunked(CHUNK).ifEmpty { listOf(emptyList()) }.withIndex()) {
+            val items = ArrayList<JsonObject>()
+            var a = 0
+            var c = 0
+            for (path in part) {
+                val bytes = local.getValue(path)
+                val sha = blobSha(bytes)
+                api.call("POST", "/repos/$repo/git/blobs", buildJsonObject { put("content", Base64.encodeToString(bytes, Base64.NO_WRAP)); put("encoding", "base64") })
+                items += buildJsonObject { put("path", path); put("mode", "100644"); put("type", "blob"); put("sha", sha) }
+                if (remote[path] == null) a++ else c++
+                if (pace > 0) delay(pace)
+            }
+            if (index == 0) for (path in gone) items += buildJsonObject { put("path", path); put("mode", "100644"); put("type", "blob"); put("sha", JsonNull) }
+            val r = if (index == 0) gone.size else 0
+            val newTree = api.call("POST", "/repos/$repo/git/trees", buildJsonObject {
+                put("base_tree", tree)
+                put("tree", JsonArray(items))
+            })!!.jsonObject["sha"]!!.jsonPrimitive.content
+            val tripWord = { n: Int -> if (n == 1) "trip" else "trips" }
+            val message = "Hejje backup: $trips ${tripWord(trips)}" +
+                listOfNotNull(a.takeIf { it > 0 }?.let { "$it added" }, c.takeIf { it > 0 }?.let { "$it changed" }, r.takeIf { it > 0 }?.let { "$it removed" })
+                    .joinToString(", ").let { if (it.isEmpty()) "" else " ($it)" }
+            val commit = api.call("POST", "/repos/$repo/git/commits", buildJsonObject {
+                put("message", message)
+                put("tree", newTree)
+                put("parents", buildJsonArray { add(JsonPrimitive(head)) })
+            })!!.jsonObject["sha"]!!.jsonPrimitive.content
+            api.call("PATCH", "/repos/$repo/git/refs/heads/$branch", buildJsonObject { put("sha", commit) })
+            // Each part is saved on GitHub at once: an interrupted backup resumes where it stopped.
+            head = commit
+            tree = newTree
+            added += a
+            changed += c
+            removed += r
         }
-        val trips = local.keys.count { it.startsWith(DIR + BackupManager.TRIPS_DIR) }
-        if (items.isEmpty()) return Synced(0, 0, 0, trips)
-        val newTree = api.call("POST", "/repos/$repo/git/trees", buildJsonObject {
-            put("base_tree", tree)
-            put("tree", JsonArray(items))
-        })!!.jsonObject["sha"]!!.jsonPrimitive.content
-        val tripWord = { n: Int -> if (n == 1) "trip" else "trips" }
-        val message = "Hejje backup: $trips ${tripWord(trips)}" +
-            listOfNotNull(added.takeIf { it > 0 }?.let { "$it added" }, changed.takeIf { it > 0 }?.let { "$it changed" }, removed.takeIf { it > 0 }?.let { "$it removed" })
-                .joinToString(", ").let { if (it.isEmpty()) "" else " ($it)" }
-        val commit = api.call("POST", "/repos/$repo/git/commits", buildJsonObject {
-            put("message", message)
-            put("tree", newTree)
-            put("parents", buildJsonArray { add(JsonPrimitive(head)) })
-        })!!.jsonObject["sha"]!!.jsonPrimitive.content
-        api.call("PATCH", "/repos/$repo/git/refs/heads/$branch", buildJsonObject { put("sha", commit) })
-        return Synced(added, changed, removed, trips)
+        return Synced(added, changed, removed, trips, toSend.size - now.size)
+    }
+
+    private fun reasonOf(e: GithubError): Reason = when {
+        e.rateLimited -> Reason.RATE_LIMIT
+        e.code == 401 -> Reason.BAD_TOKEN
+        e.code == 404 || e.code == 403 -> Reason.NOT_FOUND
+        else -> Reason.NETWORK
     }
 
     /** Brings back the trips (and places, tags, settings) from the backup; trips already here are skipped. */
@@ -283,8 +346,11 @@ class GithubBackup(
         backup.restoreFiles(files)
     }
 
-    private fun branchOf(api: GithubApi, repo: String): String =
-        api.call("GET", "/repos/$repo")!!.jsonObject["default_branch"]?.jsonPrimitive?.contentOrNull ?: "main"
+    private fun branchOf(api: GithubApi, repo: String, needPrivate: Boolean = false): String {
+        val r = api.call("GET", "/repos/$repo")!!.jsonObject
+        if (needPrivate && r["private"]?.jsonPrimitive?.booleanOrNull != true) throw PublicRepoError()
+        return r["default_branch"]?.jsonPrimitive?.contentOrNull ?: "main"
+    }
 
     /** The newest commit of [branch]; a new, empty repository first gets a README so there is one. */
     private fun headOf(api: GithubApi, repo: String, branch: String): String = try {
@@ -310,29 +376,88 @@ class GithubBackup(
         _status.value = readStatus()
     }
 
-    /** Backs up a minute after the trips change (on Wi-Fi only, if so chosen); repeated changes make one backup. */
-    fun schedule(delayMinutes: Long = 1) {
+    private fun network(c: Config) = Constraints.Builder().setRequiredNetworkType(if (c.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build()
+
+    /**
+     * The regular backup: daily or weekly as chosen, and daily after each trip too (a safety net
+     * for a backup missed while the phone was offline). None when backing up by hand.
+     */
+    fun schedulePeriodic() = runCatching {
         val c = _config.value
-        if (!c.on) return
+        val wm = WorkManager.getInstance(context)
+        if (!c.on || c.frequency == BackupFrequency.MANUAL) {
+            wm.cancelUniqueWork(PERIODIC)
+            return@runCatching
+        }
+        val days = if (c.frequency == BackupFrequency.WEEKLY) 7L else 1L
+        wm.enqueueUniquePeriodicWork(
+            PERIODIC, ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<GithubBackupWorker>(days, TimeUnit.DAYS).setConstraints(network(c))
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES).build(),
+        )
+    }
+
+    /** Backs up after a change, when backing up after each trip (repeated changes make one backup). */
+    fun onChange() {
+        if (_config.value.frequency == BackupFrequency.AFTER_TRIP) schedule()
+    }
+
+    /**
+     * The next part of a big backup, in an hour (GitHub's hourly limit). Queued after the one
+     * running now, so a run may call it for the part after its own.
+     */
+    fun scheduleNext() = runCatching {
+        val c = _config.value
+        if (!c.on) return@runCatching
+        val request = OneTimeWorkRequestBuilder<GithubBackupWorker>().setConstraints(network(c))
+            .setInitialDelay(NEXT_PART_MIN, TimeUnit.MINUTES)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(NEXT, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+    }
+
+    /** Backs up a minute from now (on Wi-Fi only, if so chosen); repeated calls make one backup. */
+    fun schedule(delayMinutes: Long = 1) = runCatching {
+        val c = _config.value
+        if (!c.on) return@runCatching
         val request = OneTimeWorkRequestBuilder<GithubBackupWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(if (c.wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED).build())
+            .setConstraints(network(c))
             .setInitialDelay(delayMinutes, TimeUnit.MINUTES)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE, request)
     }
 
-    /** Schedules a backup whenever a trip is saved, edited or deleted. */
-    fun watch(scope: CoroutineScope, trips: Flow<List<TripWithTags>>, roadSegments: Flow<List<Any>> = kotlinx.coroutines.flow.emptyFlow()) {
-        scope.launch { roadSegments.distinctUntilChanged().drop(1).collect { schedule() } }
+    /**
+     * Backs up whenever a trip is saved, edited (its vehicle too) or deleted, or the segments,
+     * places or other backed-up settings ([others]) change, when backing up after each trip.
+     */
+    fun watch(
+        scope: CoroutineScope,
+        trips: Flow<List<TripWithTags>>,
+        roadSegments: Flow<List<Any>> = kotlinx.coroutines.flow.emptyFlow(),
+        others: List<Flow<Any?>> = emptyList(),
+    ) {
+        scope.launch { roadSegments.distinctUntilChanged().drop(1).collect { onChange() } }
+        for (flow in others) scope.launch { flow.distinctUntilChanged().drop(1).collect { onChange() } }
         scope.launch {
-            trips.map { list -> list.map { listOf(it.trip.uuid, it.trip.startTime, it.trip.endTime, it.trip.note, it.trip.startPlace, it.trip.endPlace, it.tags.map { t -> t.name }) } }
-                .distinctUntilChanged().drop(1).collect { schedule() }
+            trips.map { list ->
+                list.map {
+                    val t = it.trip
+                    listOf(t.uuid, t.startTime, t.endTime, t.distanceM, t.note, t.startPlace, t.endPlace, t.vehicleId, t.passenger, it.tags.map { g -> g.name })
+                }
+            }.distinctUntilChanged().drop(1).collect { onChange() }
         }
     }
 
     companion object {
         const val WORK = "github-backup"
+        const val PERIODIC = "github-backup-periodic"
+        const val NEXT = "github-backup-next"
+        const val NEXT_PART_MIN = 60L
+        /** Files per commit, files per run, and the pause between files of a big backup. */
+        const val CHUNK = 40
+        const val MAX_PER_RUN = 200
+        const val PACE_MS = 800L
         /** Everything Hejje writes sits in this folder of the repository. */
         const val DIR = "hejje/"
         private const val REPO = "repo"
@@ -342,6 +467,7 @@ class GithubBackup(
         private const val OK = "ok"
         private const val MSG = "msg"
         private const val COUNT = "count"
+        private const val FREQ = "freq"
         private val README = """
             # Hejje backup
 
@@ -362,16 +488,35 @@ class GithubBackup(
     }
 }
 
-/** Runs a GitHub backup; tries again later when the network or GitHub fails. */
+/**
+ * Runs a GitHub backup; tries again later when the network or GitHub fails, and tells the person
+ * when it cannot go on by itself (the token expired, the repository is gone or became public).
+ */
 class GithubBackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
     override suspend fun doWork(): Result {
         val github = (applicationContext as HejjeApp).container.github
         if (!github.config.value.on) return Result.success()
+        val notifier = (applicationContext as HejjeApp).container.notifier
         return try {
-            github.sync()
+            val done = github.sync()
+            // The rest of a big first backup, after GitHub's hourly limit has room again.
+            if (done.left > 0) github.scheduleNext()
+            notifier.cancel(com.canis.hejje.notify.Notifier.ID_BACKUP)
             Result.success()
+        } catch (e: PublicRepoError) {
+            notifier.backupFailed(GithubBackup.Reason.PUBLIC)
+            Result.failure()
         } catch (e: GithubError) {
-            if (e.code == 401 || e.code == 403 || e.code == 404) Result.failure() else Result.retry()
+            when {
+                // Not a fault: carry on in an hour.
+                e.rateLimited -> { github.scheduleNext(); Result.success() }
+                e.code == 401 || e.code == 403 || e.code == 404 -> {
+                    notifier.backupFailed(if (e.code == 401) GithubBackup.Reason.BAD_TOKEN else GithubBackup.Reason.NOT_FOUND)
+                    Result.failure()
+                }
+                else -> Result.retry()
+            }
         } catch (e: IOException) {
             Result.retry()
         }

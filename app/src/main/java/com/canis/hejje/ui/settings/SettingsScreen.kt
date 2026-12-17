@@ -48,7 +48,10 @@ import com.canis.hejje.widget.HejjeWidget
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private enum class Picker { MERGE_GAP, MIN_TRIP, GPS, UNITS, THEME, CACHE, SUMMARY, KEEP, REMINDERS, FUEL_GREEN, FUEL_RED }
+/** The folder backup's choices, in [com.canis.hejje.data.BackupEvery] order. */
+private val backupEveryLabels = listOf(R.string.backup_daily, R.string.backup_weekly, R.string.backup_manual_folder)
+
+private enum class Picker { MERGE_GAP, MIN_TRIP, GPS, UNITS, THEME, CACHE, SUMMARY, KEEP, REMINDERS, FUEL_GREEN, FUEL_RED, BACKUP_EVERY }
 
 @Composable
 fun SettingsScreen(onOpen: (String) -> Unit) {
@@ -202,6 +205,15 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                     chevron = true,
                 ) { onOpen(Routes.GITHUB) }
                 if (s.backupUri != null) {
+                    SettingRow(stringResource(R.string.backup_how_often), stringResource(backupEveryLabels[s.backupEvery.coerceIn(0, 2)])) { picker = Picker.BACKUP_EVERY }
+                    val done = stringResource(R.string.settings_backup_done)
+                    val failed = stringResource(R.string.settings_backup_failed)
+                    SettingRow(stringResource(R.string.settings_backup_now)) {
+                        scope.launch {
+                            val ok = runCatching { container.backup.autoBackup() }.getOrDefault(false)
+                            android.widget.Toast.makeText(context, if (ok) done else failed, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
                     SettingRow(stringResource(R.string.settings_backup_keep), pluralStringResource(R.plurals.backup_count, s.backupKeep, s.backupKeep)) { picker = Picker.KEEP }
                     SettingRow(stringResource(R.string.settings_auto_backup_stop)) { set { it.copy(backupUri = null) } }
                 }
@@ -246,6 +258,14 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
         Picker.REMINDERS -> ChoiceDialog(
             stringResource(R.string.settings_food), reminderLabels.mapIndexed { i, l -> i to stringResource(l) },
             s.stopReminders, { v -> set { it.copy(stopReminders = v) } }, { picker = null },
+        )
+        Picker.BACKUP_EVERY -> ChoiceDialog(
+            stringResource(R.string.backup_how_often), backupEveryLabels.mapIndexed { i, l -> i to stringResource(l) }, s.backupEvery.coerceIn(0, 2),
+            { v ->
+                set { it.copy(backupEvery = v) }
+                com.canis.hejje.work.Work.scheduleBackup(context, v)
+            },
+            { picker = null },
         )
         Picker.KEEP -> ChoiceDialog(
             stringResource(R.string.settings_backup_keep), listOf(2, 4, 8, 12).map { it to pluralStringResource(R.plurals.backup_count, it, it) },

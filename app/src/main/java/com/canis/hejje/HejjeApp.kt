@@ -1,6 +1,7 @@
 package com.canis.hejje
 
 import android.app.Application
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class HejjeApp : Application() {
@@ -16,9 +17,17 @@ class HejjeApp : Application() {
         container.scope.launch { container.log.prune() }
         container.scope.launch { container.upgradeStats() }
         container.scheduleWork()
-        // Back up to GitHub after each saved, edited or deleted trip, when that is set up.
         // Keeps the home screen widget's drive card current.
         container.scope.launch { com.canis.hejje.widget.HejjeWidget.follow(this@HejjeApp, container.controller.live) }
-        container.github.watch(container.scope, container.trips.trips, container.db.roadSegments().observe())
+        // Back up to GitHub after each saved, edited or deleted trip (or daily, weekly), when set up.
+        container.github.watch(
+            container.scope, container.trips.trips, container.db.roadSegments().observe(),
+            others = listOf(
+                container.db.zones().observe(),
+                // The vehicles and the other backed-up settings (not the phone's own state).
+                container.settings.data.map { container.settings.export(it) },
+            ),
+        )
+        container.github.schedulePeriodic()
     }
 }

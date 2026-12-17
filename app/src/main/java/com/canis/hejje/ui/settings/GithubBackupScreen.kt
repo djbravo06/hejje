@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.canis.hejje.R
+import com.canis.hejje.data.BackupFrequency
 import com.canis.hejje.data.GithubBackup
 import com.canis.hejje.data.GithubError
 import com.canis.hejje.ui.components.HejjeCard
@@ -68,6 +69,7 @@ fun GithubBackupScreen(onBack: () -> Unit) {
     var wifiOnly by rememberSaveable { mutableStateOf(config.wifiOnly) }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
+    var pickFrequency by remember { mutableStateOf(false) }
     val reasons = mapOf(
         GithubBackup.Reason.BAD_TOKEN to stringResource(R.string.github_bad_token),
         GithubBackup.Reason.NOT_FOUND to stringResource(R.string.github_not_found),
@@ -76,12 +78,17 @@ fun GithubBackupScreen(onBack: () -> Unit) {
         GithubBackup.Reason.BAD_REPO to stringResource(R.string.github_bad_repo),
         GithubBackup.Reason.NETWORK to stringResource(R.string.github_network),
         GithubBackup.Reason.NO_VAULT to stringResource(R.string.github_no_vault),
+        GithubBackup.Reason.RATE_LIMIT to stringResource(R.string.github_rate_limit),
     )
+    val frequencies = BackupFrequency.entries.map { it to stringResource(frequencyLabel(it)) }
+    val partText = stringResource(R.string.github_partial)
     val okText = stringResource(R.string.github_connected, repo)
     val upToDate = stringResource(R.string.github_up_to_date)
     val backedUp = stringResource(R.string.github_backed_up)
     val restoredText = stringResource(R.string.github_restored)
     fun reasonOf(code: String) = runCatching { reasons[GithubBackup.Reason.valueOf(code)] }.getOrNull() ?: code
+    // "PARTIAL:120": a big backup goes in parts; this many files are still to send.
+    val left = status.message.takeIf { it.startsWith(GithubBackup.Reason.PARTIAL.name + ":") }?.substringAfter(':')?.toIntOrNull()
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         HejjeTopBar(stringResource(R.string.github_title), onBack = onBack)
@@ -142,23 +149,30 @@ fun GithubBackupScreen(onBack: () -> Unit) {
                 Text(
                     when {
                         status.at == 0L -> stringResource(R.string.github_never)
-                        status.ok -> stringResource(R.string.github_last, f.relative(status.at, System.currentTimeMillis()), status.trips)
+                        status.ok -> stringResource(R.string.github_last, f.relative(status.at, System.currentTimeMillis()), status.trips) +
+                            (left?.let { " · " + String.format(partText, it) } ?: "")
                         else -> stringResource(R.string.github_last_failed, reasonOf(status.message))
                     },
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(stringResource(R.string.github_when), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                SettingRow(stringResource(R.string.backup_how_often), stringResource(frequencyLabel(config.frequency)), modifier = Modifier.padding(top = 6.dp), inset = 0.dp) {
+                    pickFrequency = true
+                }
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(enabled = !busy, onClick = {
                         busy = true
                         scope.launch {
                             result = try {
                                 val s = github.sync()
-                                if (s.added + s.changed + s.removed == 0) upToDate else backedUp
-                            } catch (e: GithubError) {
-                                reasonOf(github.status.value.message)
+                                if (s.left > 0) github.scheduleNext()
+                                when {
+                                    s.left > 0 -> backedUp + " " + String.format(partText, s.left)
+                                    s.added + s.changed + s.removed == 0 -> upToDate
+                                    else -> backedUp
+                                }
                             } catch (e: IOException) {
-                                reasons[GithubBackup.Reason.NETWORK]
+                                // The reason the backup recorded (a public repository, a refused token, no network).
+                                reasonOf(github.status.value.message)
                             }
                             busy = false
                         }
@@ -182,6 +196,19 @@ fun GithubBackupScreen(onBack: () -> Unit) {
                     Text(stringResource(R.string.github_off))
                 }
             }
+            if (pickFrequency) {
+                ChoiceDialog(
+                    stringResource(R.string.backup_how_often), frequencies, config.frequency,
+                    onSelect = { github.setFrequency(it) }, onDismiss = { pickFrequency = false },
+                )
+            }
         }
     }
+}
+
+private fun frequencyLabel(f: BackupFrequency) = when (f) {
+    BackupFrequency.AFTER_TRIP -> R.string.backup_after_trip
+    BackupFrequency.DAILY -> R.string.backup_daily
+    BackupFrequency.WEEKLY -> R.string.backup_weekly
+    BackupFrequency.MANUAL -> R.string.backup_manual
 }

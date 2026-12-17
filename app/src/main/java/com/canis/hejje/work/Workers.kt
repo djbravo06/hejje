@@ -87,7 +87,7 @@ class SummaryWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     }
 }
 
-/** Weekly backup into the folder chosen in Settings. */
+/** The regular backup into the folder chosen in Settings (daily or weekly). */
 class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         runCatching { applicationContext.container.backup.autoBackup() }
@@ -96,15 +96,28 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 }
 
 object Work {
-    fun schedule(context: Context) {
+    fun schedule(context: Context, backupEvery: Int = com.canis.hejje.data.BackupEvery.WEEKLY) {
         val wm = WorkManager.getInstance(context)
         // Updates come from the Play Store: stop the check that earlier (GitHub) versions scheduled.
         wm.cancelUniqueWork("update-check")
-        wm.enqueueUniquePeriodicWork(
-            "auto-backup", ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<BackupWorker>(7, TimeUnit.DAYS).setInitialDelay(1, TimeUnit.HOURS).build(),
-        )
+        scheduleBackup(context, backupEvery, ExistingPeriodicWorkPolicy.KEEP)
         // Also covers a widget placed before this was added (an update does not re-add it).
         com.canis.hejje.widget.WidgetRefresh.schedule(context)
     }
+
+    /** The folder backup every day or week, or none (backing up by hand). [policy] UPDATE: the choice changed. */
+    fun scheduleBackup(context: Context, every: Int, policy: ExistingPeriodicWorkPolicy = ExistingPeriodicWorkPolicy.UPDATE) = runCatching {
+        val wm = WorkManager.getInstance(context)
+        if (every == com.canis.hejje.data.BackupEvery.MANUAL) {
+            wm.cancelUniqueWork(BACKUP)
+            return@runCatching
+        }
+        val days = if (every == com.canis.hejje.data.BackupEvery.DAILY) 1L else 7L
+        wm.enqueueUniquePeriodicWork(
+            BACKUP, policy,
+            PeriodicWorkRequestBuilder<BackupWorker>(days, TimeUnit.DAYS).setInitialDelay(1, TimeUnit.HOURS).build(),
+        )
+    }
+
+    private const val BACKUP = "auto-backup"
 }

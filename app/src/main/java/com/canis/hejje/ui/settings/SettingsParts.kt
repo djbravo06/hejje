@@ -34,10 +34,18 @@ import com.canis.hejje.ui.components.ScreenPadding
 import com.canis.hejje.ui.theme.LocalPalette
 
 @Composable
-fun SettingRow(title: String, summary: String? = null, chevron: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+fun SettingRow(
+    title: String,
+    summary: String? = null,
+    chevron: Boolean = false,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    inset: androidx.compose.ui.unit.Dp = ScreenPadding,
+    onClick: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).heightIn(min = 60.dp)
-            .padding(horizontal = ScreenPadding, vertical = 10.dp),
+        modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).heightIn(min = 60.dp)
+            .padding(horizontal = inset, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

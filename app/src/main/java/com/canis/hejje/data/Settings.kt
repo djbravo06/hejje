@@ -43,6 +43,8 @@ data class SettingsData(
     val backupUri: String? = null,
     val lastBackup: Long = 0,
     val backupKeep: Int = 4,
+    /** The folder backup: [BackupEvery.DAILY], [BackupEvery.WEEKLY] or [BackupEvery.MANUAL]. */
+    val backupEvery: Int = BackupEvery.WEEKLY,
     val zonesInApp: Boolean = false,
     val routeBySpeed: Boolean = true,
     /** Colour trip routes by fuel economy (trips with OBD fuel figures); wins over [routeBySpeed]. */
@@ -141,6 +143,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val backupUri = stringPreferencesKey("backupUri")
         val lastBackup = longPreferencesKey("lastBackup")
         val backupKeep = intPreferencesKey("backupKeep")
+        val backupEvery = intPreferencesKey("backupEvery")
         val zonesInApp = booleanPreferencesKey("zonesInApp")
         val routeBySpeed = booleanPreferencesKey("routeBySpeed")
         val routeByFuel = booleanPreferencesKey("routeByFuel")
@@ -193,7 +196,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             locationPrompts = p[K.locationPrompts] ?: d.locationPrompts,
             theme = p[K.theme] ?: d.theme,
             backupUri = p[K.backupUri], lastBackup = p[K.lastBackup] ?: 0,
-            backupKeep = p[K.backupKeep] ?: d.backupKeep,
+            backupKeep = p[K.backupKeep] ?: d.backupKeep, backupEvery = p[K.backupEvery] ?: d.backupEvery,
             zonesInApp = p[K.zonesInApp] ?: d.zonesInApp,
             routeBySpeed = p[K.routeBySpeed] ?: d.routeBySpeed,
             routeByFuel = p[K.routeByFuel] ?: d.routeByFuel,
@@ -221,7 +224,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         set(K.gpsMode, s.gpsMode); set(K.brakeSensitivity, s.brakeSensitivity); set(K.placeLookup, s.placeLookup)
         set(K.tileCacheMb, s.tileCacheMb); set(K.summaryTiming, s.summaryTiming); set(K.widgetLastTrip, s.widgetLastTrip)
         set(K.locationPrompts, s.locationPrompts)
-        set(K.theme, s.theme); set(K.backupUri, s.backupUri); set(K.lastBackup, s.lastBackup); set(K.backupKeep, s.backupKeep)
+        set(K.theme, s.theme); set(K.backupUri, s.backupUri); set(K.lastBackup, s.lastBackup); set(K.backupKeep, s.backupKeep); set(K.backupEvery, s.backupEvery)
         set(K.zonesInApp, s.zonesInApp)
         set(K.routeBySpeed, s.routeBySpeed); set(K.routeByFuel, s.routeByFuel); set(K.fuelLearned, s.fuelLearned); set(K.fuelGreen, s.fuelGreen); set(K.fuelRed, s.fuelRed); set(K.onboardingDone, s.onboardingDone); set(K.lastAutoStart, s.lastAutoStart)
         set(K.lastProblem, s.lastProblem); set(K.lastProblemAt, s.lastProblemAt)
@@ -261,6 +264,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         "zonesInApp" to s.zonesInApp.toString(),
         "routeBySpeed" to s.routeBySpeed.toString(), "routeByFuel" to s.routeByFuel.toString(), "fuelLearned" to s.fuelLearned.toString(),
         "fuelGreen" to s.fuelGreen.toString(), "fuelRed" to s.fuelRed.toString(), "backupKeep" to s.backupKeep.toString(),
+        "backupEvery" to s.backupEvery.toString(),
         "vehicles" to com.canis.hejje.domain.Garage.encode(s.vehicles),
     )
 
@@ -277,6 +281,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             zonesInApp = b("zonesInApp", s.zonesInApp),
             routeBySpeed = b("routeBySpeed", s.routeBySpeed), routeByFuel = b("routeByFuel", s.routeByFuel), fuelLearned = b("fuelLearned", s.fuelLearned),
             fuelGreen = i("fuelGreen", s.fuelGreen), fuelRed = i("fuelRed", s.fuelRed), backupKeep = i("backupKeep", s.backupKeep),
+            backupEvery = i("backupEvery", s.backupEvery),
             vehiclesJson = m["vehicles"]?.takeIf { com.canis.hejje.domain.Garage.decode(it) != null } ?: s.vehiclesJson,
         )
     }
@@ -284,6 +289,13 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
     suspend fun reset() {
         state.value = read(store.edit { it.clear() })
     }
+}
+
+/** How often the folder backup runs. */
+object BackupEvery {
+    const val DAILY = 0
+    const val WEEKLY = 1
+    const val MANUAL = 2
 }
 
 /** Stop reminders: nothing, notifications only, or notifications and the spoken heads-up. */

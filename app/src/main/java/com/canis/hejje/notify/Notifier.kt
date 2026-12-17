@@ -49,6 +49,9 @@ class Notifier(private val context: Context) {
             NotificationChannel(CH_STILL, context.getString(R.string.channel_still), NotificationManager.IMPORTANCE_HIGH),
         )
         nm.createNotificationChannel(
+            NotificationChannel(CH_BACKUP, context.getString(R.string.channel_backup), NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        nm.createNotificationChannel(
             NotificationChannel(CH_FOOD_FEEDBACK, context.getString(R.string.channel_food_feedback), NotificationManager.IMPORTANCE_DEFAULT),
         )
     }
@@ -241,6 +244,27 @@ class Notifier(private val context: Context) {
 
     fun cancelStillWarning() = manager.cancel(ID_STILL)
 
+    /** The GitHub backup stopped and needs the person (a new token, the repository, privacy). */
+    fun backupFailed(reason: com.canis.hejje.data.GithubBackup.Reason) {
+        val text = when (reason) {
+            com.canis.hejje.data.GithubBackup.Reason.BAD_TOKEN -> R.string.notif_backup_token
+            com.canis.hejje.data.GithubBackup.Reason.PUBLIC -> R.string.notif_backup_public
+            else -> R.string.notif_backup_repo
+        }
+        notify(
+            ID_BACKUP,
+            NotificationCompat.Builder(context, CH_BACKUP)
+                .setSmallIcon(R.drawable.ic_stat_hejje)
+                .setColor(ContextCompat.getColor(context, R.color.accent))
+                .setContentTitle(context.getString(R.string.notif_backup_title))
+                .setContentText(context.getString(text))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(text)))
+                .setContentIntent(open(requestCode = 9))
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
     /** The drive was saved after standing still; recording carries on if the vehicle moves on. */
     fun watching(): Notification {
         val stop = PendingIntent.getBroadcast(
@@ -324,6 +348,8 @@ class Notifier(private val context: Context) {
         const val ID_SUMMARY = 2
         const val ID_LOCATION = 4
         const val ID_REPLAY = 7
+        const val ID_BACKUP = 9
+        const val CH_BACKUP = "backup"
         const val CH_REPLAY = "replay"
         const val EXTRA_OPEN_REPLAY = "open_replay"
         private const val ID_FOOD = 1_000
