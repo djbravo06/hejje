@@ -54,7 +54,10 @@ class VehicleFlowTest {
         setSettings { it.copy(vehiclesJson = Garage.encode(listOf(car, bike)), lastVehicleId = 2) }
     }
 
-    @After fun tearDown() = db.close()
+    @After fun tearDown() {
+        db.close()
+        runBlocking { app.container.settings.reset() }
+    }
 
     private fun controller() = RecordingController(
         app, app.container.settings, RawBuffer(dir, db.raw()), db.raw(),

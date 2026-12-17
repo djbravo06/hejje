@@ -62,6 +62,8 @@ class ObdNoAdapterTest {
                 app.container.settings.update {
                     it.copy(
                         onboardingDone = true, placeLookup = false, carName = "My Car", carAddress = "00:11:22:33:44:55",
+                        // The car (from the old single-car settings), whatever another test left behind.
+                        vehiclesJson = null, lastVehicleId = com.canis.hejje.domain.Vehicle.FIRST_ID,
                         obdEnabled = true, obdAuto = true, obdAddress = "00:1D:A5:68:98:8B", obdName = "IOS-Vlink", obdTransport = "ble",
                         obdProfile = HejjeJson.encodeToString(ObdProfile.serializer(), profile), obdCheckedAt = System.currentTimeMillis(),
                     )

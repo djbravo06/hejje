@@ -76,6 +76,8 @@ class GarageScreensTest {
     @get:Rule(order = 1)
     val rule = createAndroidComposeRule<MainActivity>()
 
+    @org.junit.After fun clean() = runBlocking { app.container.settings.reset() }
+
     private val hour = 3_600_000L
 
     /** A twisty ride with a hard start and a hard stop. */
