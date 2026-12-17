@@ -110,18 +110,37 @@ data class SettingsData(
         copy(obdAdaptersJson = com.canis.hejje.obd.ObdAdapters.encode(list))
 
     /**
-     * The adapter used on [vehicleId]'s drives: its own choice, or the first adapter when it has
-     * not chosen; null for bikes, cars with OBD off, or a chosen adapter since removed.
+     * The adapter used on [vehicleId]'s drives: its own choice, or for a car that has not chosen,
+     * the first adapter; null for bicycles, OBD off, a bike with none chosen, or one since removed.
      */
     fun adapterFor(vehicleId: Long?): com.canis.hejje.obd.ObdAdapter? {
         val v = vehicle(vehicleId)
         if (!v.usesObd) return null
-        return if (v.adapterId == null) adapters.firstOrNull() else adapters.firstOrNull { it.id == v.adapterId }
+        return when {
+            v.adapterId != null -> adapters.firstOrNull { it.id == v.adapterId }
+            v.kind == com.canis.hejje.domain.VehicleKind.CAR -> adapters.firstOrNull()
+            else -> null
+        }
     }
 
-    /** [vehicleId]'s engine settings; values it has not set are the ones set for the whole app before. */
+    /**
+     * [vehicleId]'s engine settings. A car's unset values are the ones set for the whole app
+     * before cars had their own; a bike's are typical of a small petrol motorbike.
+     */
     fun car(vehicleId: Long?): com.canis.hejje.obd.CarSetup {
         val v = vehicle(vehicleId)
+        if (v.kind.twoWheeler) return com.canis.hejje.obd.CarSetup(
+            fuel = com.canis.hejje.obd.FuelType.entries.getOrElse(v.fuelType ?: 0) { com.canis.hejje.obd.FuelType.PETROL },
+            engineCc = v.engineCc ?: com.canis.hejje.obd.CarSetup.BIKE_CC,
+            cylinders = v.cylinders ?: 1,
+            maxRpm = v.maxRpm ?: 0,
+            fuelLearned = v.fuelLearned ?: true,
+            fuelGreen = v.fuelGreen ?: com.canis.hejje.obd.FuelScale.BIKE_GREEN,
+            fuelRed = v.fuelRed ?: com.canis.hejje.obd.FuelScale.BIKE_RED,
+            speedScale = v.speedScale ?: 1f,
+            speedScaleCount = v.speedScaleCount ?: 0,
+            twoWheeler = true,
+        )
         return com.canis.hejje.obd.CarSetup(
             fuel = com.canis.hejje.obd.FuelType.entries.getOrElse(v.fuelType ?: fuelType) { com.canis.hejje.obd.FuelType.PETROL },
             engineCc = v.engineCc ?: engineCc,

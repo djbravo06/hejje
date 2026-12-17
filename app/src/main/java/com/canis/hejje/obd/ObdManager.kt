@@ -9,6 +9,7 @@ import com.canis.hejje.data.SettingsStore
 import com.canis.hejje.data.db.ObdDao
 import com.canis.hejje.data.db.ObdPointEntity
 import com.canis.hejje.domain.HejjeJson
+import com.canis.hejje.domain.VehicleKind
 import com.canis.hejje.recording.RecordingController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -88,8 +89,14 @@ class ObdManager(
     /** The wheel speed correction of the car being driven, shared with the fusion and saved with that car. */
     val calibration = ObdCalibration()
 
-    /** The adapter connected to, for the car being driven (two cars may share one adapter). */
-    private data class Target(val adapterId: Long, val vehicleId: Long)
+    /**
+     * The adapter connected to, for the vehicle being driven (two may share one adapter); null
+     * [adapterId]: a drive started by hand, which looks for one ([ObdSearch]).
+     */
+    private data class Target(val adapterId: Long?, val vehicleId: Long)
+
+    /** The adapter a hand-started drive found. */
+    @Volatile private var found: Long? = null
 
     @Volatile private var target: Target? = null
     /** The car [calibration] belongs to. */
@@ -108,8 +115,11 @@ class ObdManager(
         controller.beforeFinalize = { flush() }
         scope.launch {
             combine(controller.live, settings.data, checking) { live, s, check ->
-                if (live == null || !s.obdEnabled || !s.obdAuto || check) null
-                else s.adapterFor(live.vehicleId)?.takeIf { it.profile() != null }?.let { Target(it.id, live.vehicleId) }
+                when {
+                    live == null || !s.obdEnabled || !s.obdAuto || check -> null
+                    live.manual -> if (ObdSearch.searches(s, live.vehicleId)) Target(null, live.vehicleId) else null
+                    else -> s.adapterFor(live.vehicleId)?.takeIf { it.profile() != null }?.let { Target(it.id, live.vehicleId) }
+                }
             }.distinctUntilChanged().collect { retarget(it) }
         }
     }
@@ -140,6 +150,7 @@ class ObdManager(
     private fun start() {
         if (job?.isActive == true) return
         totals = ObdTripTotals()
+        found = null
         job = scope.launch(Dispatchers.IO) { loop() }
     }
 
@@ -162,12 +173,24 @@ class ObdManager(
         var connected = false
         // One log line per outage (not one per try): "not found" before any answer, "lost" after.
         var logged = false
+        // A hand-started drive: which saved adapter is being tried, and how many times so far.
+        var searchIndex = 0
+        var searchTries = 0
         while (currentCoroutineContext().isActive) {
             val t = target ?: return
-            val adapter = settings.current.adapters.firstOrNull { it.id == t.adapterId } ?: return
+            val s = settings.current
+            val searching = t.adapterId == null && found == null
+            val adapterId = t.adapterId ?: found ?: ObdSearch.candidates(s, t.vehicleId).getOrNull(searchIndex)?.id ?: run {
+                // None answered: the drive goes on without OBD, and nothing warns about it.
+                log?.add(LogKind.OBD_NOT_FOUND, "no saved adapter answered")
+                _live.value = ObdLive()
+                return
+            }
+            val adapter = s.adapters.firstOrNull { it.id == adapterId } ?: return
             val profile = adapter.profile() ?: return
             val address = adapter.address
-            _live.value = withTotals(ObdLive(if (attempt == 0) ObdStatus.CONNECTING else ObdStatus.LOST, attempt = attempt, fuelUnit = car().fuel.unit, connected = connected))
+            val status = if (attempt == 0 || searching) ObdStatus.CONNECTING else ObdStatus.LOST
+            _live.value = withTotals(ObdLive(status, attempt = if (searching) 0 else attempt, fuelUnit = car().fuel.unit, connected = connected))
             var port: ObdPort? = null
             try {
                 if (!ObdScanner.canConnect(app)) throw IOException("no Bluetooth permission")
@@ -178,6 +201,11 @@ class ObdManager(
                 }
                 val elm = ElmSession(p)
                 if (!withTimeout(SETUP_MS) { ObdHandshake(elm).resume(profile) }) throw IOException("car does not answer")
+                if (searching) {
+                    found = adapter.id
+                    // The adapter tells which vehicle this is: the drive moves to it when it was another.
+                    ObdSearch.owner(settings.current, adapter.id, t.vehicleId)?.let { controller.setTripVehicle(it) }
+                }
                 // Readings left out as adapter errors: the first of each connection is logged as it was.
                 var leftOut = 0
                 val poller = ObdPoller(
@@ -198,12 +226,20 @@ class ObdManager(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (!logged) {
+                if (!logged && !(searching && found == null)) {
                     logged = true
                     log?.add(if (connected) LogKind.OBD_LOST else LogKind.OBD_NOT_FOUND, (e.message ?: e.javaClass.simpleName).take(60))
                 }
             } finally {
                 port?.close()
+            }
+            if (searching && found == null) {
+                if (++searchTries >= ObdSearch.TRIES) {
+                    searchIndex++
+                    searchTries = 0
+                }
+                delay(SEARCH_PAUSE_MS)
+                continue
             }
             totals.gap()
             attempt++
@@ -330,7 +366,7 @@ class ObdManager(
             // Cars on "the first adapter" keep the one they use now, whatever is added.
             var base = s
             list.firstOrNull()?.let { first ->
-                for (v in s.vehicles) if (v.usesObd && v.adapterId == null) base = base.withVehicle(v.copy(adapterId = first.id))
+                for (v in s.vehicles) if (v.usesObd && v.kind == VehicleKind.CAR && v.adapterId == null) base = base.withVehicle(v.copy(adapterId = first.id))
             }
             val i = list.indexOfFirst { it.address.equals(address, ignoreCase = true) }
             val adapter = ObdAdapter(
@@ -360,6 +396,8 @@ class ObdManager(
     companion object {
         private const val CONNECT_MS = 20_000L
         private const val SETUP_MS = 30_000L
+        /** Between the tries of a hand-started drive's search. */
+        private const val SEARCH_PAUSE_MS = 2_000L
         private const val STORE_EVERY_MS = 500L
         private const val BATCH = 120
 

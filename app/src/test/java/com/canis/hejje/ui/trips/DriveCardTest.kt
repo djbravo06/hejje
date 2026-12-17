@@ -26,6 +26,8 @@ class DriveCardTest {
     @Test fun rpmBar_usesTheCarsHighestRpm_orSevenThousand() {
         assertEquals(0.5f, rpmShare(2750f, 5500), 1e-4f)
         assertEquals(0.3057f, rpmShare(2140f, 0), 1e-3f)
+        // A bike without its highest RPM set: a typical 11,000.
+        assertEquals(0.5f, rpmShare(5500f, 0, twoWheeler = true), 1e-4f)
         assertEquals(1f, rpmShare(9000f, 5500), 0f)
         assertEquals(0f, rpmShare(Float.NaN, 0), 0f)
     }

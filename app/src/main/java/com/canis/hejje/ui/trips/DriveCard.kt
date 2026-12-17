@@ -101,9 +101,9 @@ internal fun engineAlert(obd: ObdLive): EngineAlert? {
     }
 }
 
-/** Revs as a share of the bar: the car's highest RPM when set, else a typical 7,000. */
-internal fun rpmShare(rpm: Float, maxRpm: Int): Float =
-    if (rpm.isNaN()) 0f else (rpm / (if (maxRpm > 0) maxRpm.toFloat() else 7_000f)).coerceIn(0f, 1f)
+/** Revs as a share of the bar: the vehicle's highest RPM when set, else a typical 7,000 (a bike's 11,000). */
+internal fun rpmShare(rpm: Float, maxRpm: Int, twoWheeler: Boolean = false): Float =
+    if (rpm.isNaN()) 0f else (rpm / (if (maxRpm > 0) maxRpm.toFloat() else if (twoWheeler) 11_000f else 7_000f)).coerceIn(0f, 1f)
 
 /** Parked: this week's distance in words and one figure, where the car is, and a labelled Start. */
 @Composable
@@ -235,7 +235,7 @@ internal fun DriveCard(
             val s = engine.sample!!
             val fuel = if (!s.speed.isNaN() && s.speed > 5f) ObdFormat.economy(engine.economy, engine.fuelUnit, f.miles) else ObdFormat.flow(engine.perHour, engine.fuelUnit)
             Box(Modifier.fillMaxWidth().padding(top = 12.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Drive.window)) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(rpmShare(s.rpm, maxRpm)).background(Drive.accent))
+                Box(Modifier.fillMaxHeight().fillMaxWidth(rpmShare(s.rpm, maxRpm, vehicle.kind.twoWheeler)).background(Drive.accent))
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 Text(ObdFormat.rpm(s.rpm), Modifier.weight(1f), style = figure(13.sp, FontWeight.Medium), color = Drive.muted, maxLines = 1)

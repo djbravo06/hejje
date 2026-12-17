@@ -117,12 +117,28 @@ class ObdNoAdapterTest {
         org.junit.Assert.assertEquals(listOf("Trip", "Avg speed", "Elevation", "Top speed"), tiles.map { it.text.toString() })
     }
 
+    @Test fun handStartedDrive_searchesQuietly_andGoesOnWithoutObd() {
+        await("This week")
+        val controller = app.container.controller
+        val obd = app.container.obd
+        rule.runOnIdle { controller.manualStart() }
+        rule.waitUntil(5_000) { obd.live.value.status == ObdStatus.CONNECTING }
+        // Three tries (2 s apart), then nothing: no warning, the drive goes on with GPS.
+        rule.waitUntil(20_000) { obd.live.value.status == ObdStatus.OFF }
+        org.junit.Assert.assertEquals(0, rule.onAllNodesWithText("OBD adapter not found", substring = true).fetchSemanticsNodes().size)
+        org.junit.Assert.assertTrue(controller.live.value != null)
+        val notFound = runBlocking { app.container.log.recent() }.filter { it.kind == "OBD_NOT_FOUND" }
+        org.junit.Assert.assertEquals(1, notFound.size)
+        rule.runOnIdle { controller.manualStop() }
+    }
+
     @Test fun wholeDrive_adapterNeverAnswers() {
         await("This week")
         val controller = app.container.controller
         val obd = app.container.obd
         val start = System.currentTimeMillis()
-        rule.runOnIdle { controller.manualStart() }
+        // Started by the car's Bluetooth: the adapter is expected, so it keeps trying and says so.
+        rule.runOnIdle { controller.carConnected("test", "00:11:22:33:44:55") }
         // A 100 s drive fed in real time, so the connection loop's real retries happen during it.
         val sim = DriveSim(t = start, lat = 13.05, lon = 77.7).apply { heading = 30.0 }
         sim.drive(25, 14f).drive(10, 9f, turnPerSec = 6.0).drive(30, 24f).idle(10).drive(20, 16f, turnPerSec = -2.0).drive(5, 0f, accel = 1.6f)

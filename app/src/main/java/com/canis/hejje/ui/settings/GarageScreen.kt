@@ -285,7 +285,7 @@ fun VehicleScreen(id: Long, onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
                 SectionTitle(stringResource(R.string.detail_style), Modifier.padding(horizontal = ScreenPadding).padding(top = 16.dp))
                 SettingRow(stringResource(R.string.settings_sensitivity), stringResource(sensitivityLabels[v.sensitivity.coerceIn(0, 2)])) { sensitivityPicker = true }
             }
-            if (v.kind == VehicleKind.CAR && s.obdEnabled) item(key = "engine") {
+            if (v.kind.motorised && s.obdEnabled) item(key = "engine") {
                 val f = com.canis.hejje.ui.rememberFormatter(s.miles)
                 CarEngineSection(v, s, s.miles, f.distanceUnit, onAddAdapter = { onOpen(Routes.obdAdd(v.id)) })
             }

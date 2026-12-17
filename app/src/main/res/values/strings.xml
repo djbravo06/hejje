@@ -710,7 +710,7 @@
     <string name="obd_fuel_diesel">Diesel</string>
     <string name="obd_fuel_cng">CNG</string>
     <string name="obd_engine">Engine size</string>
-    <string name="obd_engine_summary">%1$d cc · your car has no air flow sensor, so fuel is estimated from this</string>
+    <string name="obd_engine_summary">%1$d cc · the engine has no air flow sensor, so fuel is estimated from this</string>
     <string name="obd_engine_cc">%1$d cc</string>
     <string name="obd_speed">Speed from OBD</string>
     <string name="obd_speed_learning">Learning the correction from GPS on the next drives</string>

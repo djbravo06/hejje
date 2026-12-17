@@ -68,11 +68,12 @@ class FuelScaleTest {
         assertEquals(FuelScale(25f, 7f), FuelScale.FIXED)
         assertEquals(FuelScale(30f, 10f), FuelScale.of(30, 10))
         assertFalse(FuelScale.of(30, 10).learned)
-        // Green must be at least 2 above red, and both within 3 to 40.
+        // Green must be at least 2 above red, and both within 3 to 80 (bikes go far on a litre).
         assertEquals(FuelScale(12f, 10f), FuelScale.of(12, 10))
         assertEquals(FuelScale.FIXED, FuelScale.of(11, 10))
         assertEquals(FuelScale.FIXED, FuelScale.of(10, 20))
-        assertEquals(FuelScale.FIXED, FuelScale.of(41, 7))
+        assertEquals(FuelScale(55f, 25f), FuelScale.of(55, 25))
+        assertEquals(FuelScale.FIXED, FuelScale.of(81, 7))
         assertEquals(FuelScale.FIXED, FuelScale.of(25, 2))
     }
 

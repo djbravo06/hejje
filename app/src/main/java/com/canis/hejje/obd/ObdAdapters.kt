@@ -49,7 +49,14 @@ data class CarSetup(
     /** Wheel speed correction learned from GPS, and from how many readings. */
     val speedScale: Float,
     val speedScaleCount: Int,
+    /** A motorbike or scooter (higher revs, more km per litre). */
+    val twoWheeler: Boolean = false,
 ) {
     val fuelScale: FuelScale get() = FuelScale.of(fuelGreen, fuelRed)
-    val rpmLimit: Float get() = RpmLimit.of(maxRpm)
+    val rpmLimit: Float get() = RpmLimit.of(maxRpm, twoWheeler)
+
+    companion object {
+        /** A motorbike's engine size until one is set, cc. */
+        const val BIKE_CC = 150
+    }
 }

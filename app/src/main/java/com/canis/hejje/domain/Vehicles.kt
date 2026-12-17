@@ -47,11 +47,11 @@ data class Vehicle(
     val stillMin: Int = 15,
     /** Hard braking and acceleration: 0 = low, 1 = normal, 2 = high sensitivity. */
     val sensitivity: Int = 1,
-    /** Cars: connect the OBD adapter (when one is set up) on this car's drives. */
+    /** Cars, motorbikes and scooters: connect the OBD adapter (when one is set up) on its drives. */
     val obd: Boolean = true,
     /** Sold or no longer used: kept for its trips, left out of pickers. */
     val archived: Boolean = false,
-    /** Cars: the adapter from Settings › OBD used on its drives (null: the first one there). */
+    /** The adapter from Settings › OBD used on its drives (null: a car uses the first one there, a bike none). */
     val adapterId: Long? = null,
     // The engine, for fuel figures, RPM and the car screen. Null: the value set before cars had
     // their own (see SettingsData.car).
@@ -73,8 +73,8 @@ data class Vehicle(
     /** A bicycle's acceleration is the rider's legs: never reported as "hard acceleration". */
     val reportsAcceleration: Boolean get() = kind.motorised
 
-    /** Whether the OBD adapter is used on this vehicle's drives (cars only). */
-    val usesObd: Boolean get() = kind == VehicleKind.CAR && obd
+    /** Whether an OBD adapter can be used on this vehicle's drives (never on a bicycle). */
+    val usesObd: Boolean get() = kind.motorised && obd
 
     fun hasDevice(address: String?): Boolean = address != null && devices.any { it.address.equals(address, ignoreCase = true) }
 

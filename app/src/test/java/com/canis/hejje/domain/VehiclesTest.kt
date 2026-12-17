@@ -61,7 +61,8 @@ class VehiclesTest {
         assertTrue(cycle.brakeThreshold < car.brakeThreshold)
         assertFalse(cycle.reportsAcceleration)
         assertTrue(car.usesObd)
-        assertFalse(bike.usesObd)
+        assertTrue(bike.usesObd)
+        assertFalse(cycle.usesObd)
         assertFalse(car.copy(obd = false).usesObd)
     }
 

@@ -247,6 +247,55 @@ class ObdScreensTest {
         assertEquals("Vlink", s.adapterFor(2)?.name)
     }
 
+    @Test fun bikes_pickAnAdapter_withBikeEngineSettings_andHandStartedDrivesSearch() {
+        runBlocking {
+            val c = app.container
+            val first = c.settings.current.adapters.single()
+            c.settings.update {
+                it.withVehicle(Vehicle(4, "Pulsar", VehicleKind.MOTORBIKE))
+                    .withVehicle(Vehicle(5, "Cycle", VehicleKind.BICYCLE, adapterId = first.id))
+                    .withVehicle(Vehicle(6, "Activa", VehicleKind.SCOOTER))
+            }
+            var s = c.settings.current
+            // A bike uses an adapter only once one is picked for it; a bicycle never.
+            assertEquals(null, s.adapterFor(4))
+            assertEquals(null, s.adapterFor(5))
+            // Unset, a bike's engine is a small single: no car values carried over.
+            assertEquals(1, s.car(4).cylinders)
+            assertEquals(com.canis.hejje.obd.CarSetup.BIKE_CC, s.car(4).engineCc)
+            assertEquals(1f, s.car(4).speedScale)
+            assertEquals(com.canis.hejje.obd.RpmLimit.BIKE_UNSET, s.car(4).rpmLimit)
+            c.settings.update { it.withVehicle(4) { v -> v.copy(adapterId = first.id, maxRpm = 11_000, cylinders = 2) } }
+            s = c.settings.current
+            assertEquals(first.id, s.adapterFor(4)?.id)
+            assertEquals(12_100f, s.car(4).rpmLimit)
+
+            // A drive started by hand looks for the saved adapters: never on a bicycle.
+            assertTrue(com.canis.hejje.obd.ObdSearch.searches(s, 4))
+            assertTrue(com.canis.hejje.obd.ObdSearch.searches(s, 6))
+            assertEquals(false, com.canis.hejje.obd.ObdSearch.searches(s, 5))
+            assertEquals(listOf(first.id), com.canis.hejje.obd.ObdSearch.candidates(s, 6).map { it.id })
+            // The adapter answering tells the vehicle: the scooter's drive moves to My car; the Pulsar's stays.
+            assertEquals(1L, com.canis.hejje.obd.ObdSearch.owner(s, first.id, 6))
+            assertEquals(null, com.canis.hejje.obd.ObdSearch.owner(s, first.id, 4))
+            assertEquals(null, com.canis.hejje.obd.ObdSearch.owner(s, first.id, 1))
+        }
+        awaitTrips()
+        rule.onNodeWithText("Settings").performClick()
+        await("Garage")
+        rule.onNodeWithText("Garage").performClick()
+        await("Pulsar")
+        rule.onNodeWithText("Pulsar").performClick()
+        scrollTo("Fuel colour red")
+        await("OBDII · shared with My car")
+        await("11,000 rpm")
+        shot("obd-bike-engine")
+        rule.onNodeWithText("Cylinders").performClick()
+        await("4")
+        rule.onAllNodesWithText("1").onFirst().assertExists()
+        shot("obd-bike-cylinders")
+    }
+
     private fun back() = rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
 
     @Test fun liveCluster_withEngineTiles_andLostBanner() = live("obd-live")

@@ -196,7 +196,7 @@ internal class EngineMotion {
     }
 
     companion object {
-        const val MIN_CYLINDERS = 2
+        const val MIN_CYLINDERS = 1
         const val MAX_CYLINDERS = 6
         /** The drawn crank turns this many times slower than the real one. */
         const val SLOWER = 20f
@@ -230,6 +230,7 @@ internal class EngineMotion {
 
         /** The firing order of an engine with [n] cylinders (cylinder numbers from the front). */
         fun order(n: Int): IntArray = when (n) {
+            1 -> intArrayOf(1)
             2 -> intArrayOf(1, 2)
             3 -> intArrayOf(1, 2, 3)
             4 -> intArrayOf(1, 3, 4, 2)

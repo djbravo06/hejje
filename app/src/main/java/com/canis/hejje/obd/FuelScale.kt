@@ -15,12 +15,17 @@ data class FuelScale(val frugal: Float, val thirsty: Float, val learned: Boolean
         /** The ends unless set otherwise, km per unit of fuel. */
         const val GREEN = 25
         const val RED = 7
+        /** The same for motorbikes and scooters, which go much further on a litre. */
+        const val BIKE_GREEN = 55
+        const val BIKE_RED = 25
 
         val FIXED = FuelScale(GREEN.toFloat(), RED.toFloat())
 
         /** The ends set by hand can be from [LOWEST] to [HIGHEST], green at least [MIN_GAP] above red. */
         const val LOWEST = 3
-        const val HIGHEST = 40
+        const val HIGHEST = 80
+        /** The highest a car's green is offered (bikes go up to [HIGHEST]). */
+        const val CAR_HIGHEST = 40
         const val MIN_GAP = 2
 
         /** Green at [green], red at [red] (set by hand); the defaults when they don't make a scale. */

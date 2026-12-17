@@ -183,9 +183,12 @@ class ObdTrack(
  */
 object RpmLimit {
     const val UNSET = 10_000f
+    /** The same for motorbikes and scooters, which rev much higher. */
+    const val BIKE_UNSET = 16_000f
     const val SPARE = 1.1f
 
-    fun of(maxRpm: Int): Float = if (maxRpm > 0) maxRpm * SPARE else UNSET
+    fun of(maxRpm: Int, twoWheeler: Boolean = false): Float =
+        if (maxRpm > 0) maxRpm * SPARE else if (twoWheeler) BIKE_UNSET else UNSET
 }
 
 /** A trip's car figures, from all its segments' OBD tracks. Null fields: not known. */

@@ -39,8 +39,9 @@ private enum class EnginePicker { ADAPTER, FUEL, ENGINE, CYLINDERS, MAX_RPM, GRE
 const val ADD_ADAPTER = -1L
 
 /**
- * A car's OBD adapter and engine in the Garage: which adapter (shared with other cars or its
- * own), fuel, engine size, cylinders, highest RPM, fuel colours and the learned speed correction.
+ * A car's or bike's OBD adapter and engine in the Garage: which adapter (shared with other
+ * vehicles or its own), fuel, engine size, cylinders, highest RPM, fuel colours and the learned
+ * speed correction. Bikes get bike choices (1 to 4 cylinders, higher revs, smaller engines).
  */
 @Composable
 fun CarEngineSection(v: Vehicle, s: SettingsData, miles: Boolean, distanceUnit: String, onAddAdapter: () -> Unit) {
@@ -50,6 +51,12 @@ fun CarEngineSection(v: Vehicle, s: SettingsData, miles: Boolean, distanceUnit: 
     var picker by rememberSaveable { mutableStateOf<EnginePicker?>(null) }
     fun save(change: (Vehicle) -> Vehicle) = scope.launch { container.settings.update { it.withVehicle(v.id, change) } }
     val car = s.car(v.id)
+    val bike = v.kind.twoWheeler
+    val engineSizes = if (bike) BIKE_ENGINE_SIZES else ENGINE_SIZES
+    val cylinderChoices = if (bike) BIKE_CYLINDERS else CYLINDERS
+    val maxRpms = if (bike) BIKE_MAX_RPMS else MAX_RPMS
+    val defaultGreen = if (bike) FuelScale.BIKE_GREEN else FuelScale.GREEN
+    val defaultRed = if (bike) FuelScale.BIKE_RED else FuelScale.RED
     val adapter = s.adapterFor(v.id)
     val profile = remember(adapter?.profile) { adapter?.profile() }
     val unit = car.fuel.unit
@@ -72,7 +79,7 @@ fun CarEngineSection(v: Vehicle, s: SettingsData, miles: Boolean, distanceUnit: 
         SettingRow(
             stringResource(R.string.obd_max_rpm),
             if (car.maxRpm > 0) stringResource(R.string.obd_max_rpm_summary, rpm(car.maxRpm), rpm(RpmLimit.of(car.maxRpm).roundToInt()))
-            else stringResource(R.string.obd_max_rpm_unset, rpm(RpmLimit.UNSET.roundToInt())),
+            else stringResource(R.string.obd_max_rpm_unset, rpm(car.rpmLimit.roundToInt())),
         ) { picker = EnginePicker.MAX_RPM }
         if (adapter != null) {
             val pct = (car.speedScale - 1f) * 100f
@@ -120,31 +127,31 @@ fun CarEngineSection(v: Vehicle, s: SettingsData, miles: Boolean, distanceUnit: 
                 onSelect = { f -> save { it.copy(fuelType = f.ordinal) } }, onDismiss = { picker = null },
             )
             EnginePicker.ENGINE -> ChoiceDialog(
-                stringResource(R.string.obd_engine), ENGINE_SIZES.map { it to stringResource(R.string.obd_engine_cc, it) }, car.engineCc,
+                stringResource(R.string.obd_engine), engineSizes.map { it to stringResource(R.string.obd_engine_cc, it) }, car.engineCc,
                 onSelect = { cc -> save { it.copy(engineCc = cc) } }, onDismiss = { picker = null },
             )
             EnginePicker.CYLINDERS -> ChoiceDialog(
-                stringResource(R.string.obd_cylinders), CYLINDERS.map { it to it.toString() }, car.cylinders,
+                stringResource(R.string.obd_cylinders), cylinderChoices.map { it to it.toString() }, car.cylinders,
                 onSelect = { n -> save { it.copy(cylinders = n) } }, onDismiss = { picker = null },
             )
             EnginePicker.MAX_RPM -> ChoiceDialog(
                 stringResource(R.string.obd_max_rpm),
-                MAX_RPMS.map { it to if (it == 0) stringResource(R.string.obd_max_rpm_none) else stringResource(R.string.obd_max_rpm_value, rpm(it)) },
-                car.maxRpm.takeIf { it in MAX_RPMS } ?: 0,
+                maxRpms.map { it to if (it == 0) stringResource(R.string.obd_max_rpm_none) else stringResource(R.string.obd_max_rpm_value, rpm(it)) },
+                car.maxRpm.takeIf { it in maxRpms } ?: 0,
                 onSelect = { r -> save { it.copy(maxRpm = r) } }, onDismiss = { picker = null },
             )
             // Choosing a colour's value turns auto-adjust off, so the value chosen is the one used.
             EnginePicker.GREEN -> ChoiceDialog(
                 stringResource(R.string.settings_fuel_green),
-                (red + FuelScale.MIN_GAP..FuelScale.HIGHEST).map { n ->
-                    n to if (n == FuelScale.GREEN) stringResource(R.string.settings_fuel_default, economy(n)) else economy(n)
+                (red + FuelScale.MIN_GAP..maxOf(if (bike) FuelScale.HIGHEST else FuelScale.CAR_HIGHEST, red + FuelScale.MIN_GAP)).map { n ->
+                    n to if (n == defaultGreen) stringResource(R.string.settings_fuel_default, economy(n)) else economy(n)
                 },
                 green, { n -> save { it.copy(fuelGreen = n, fuelRed = red, fuelLearned = false) } }, { picker = null },
             )
             EnginePicker.RED -> ChoiceDialog(
                 stringResource(R.string.settings_fuel_red),
                 (FuelScale.LOWEST..green - FuelScale.MIN_GAP).map { n ->
-                    n to if (n == FuelScale.RED) stringResource(R.string.settings_fuel_default, economy(n)) else economy(n)
+                    n to if (n == defaultRed) stringResource(R.string.settings_fuel_default, economy(n)) else economy(n)
                 },
                 red, { n -> save { it.copy(fuelRed = n, fuelGreen = green, fuelLearned = false) } }, { picker = null },
             )
@@ -154,6 +161,10 @@ fun CarEngineSection(v: Vehicle, s: SettingsData, miles: Boolean, distanceUnit: 
 }
 
 private const val LEARNED_AFTER = 30
-private val CYLINDERS = (EngineMotion.MIN_CYLINDERS..EngineMotion.MAX_CYLINDERS).toList()
+private val CYLINDERS = (2..EngineMotion.MAX_CYLINDERS).toList()
 private val ENGINE_SIZES = listOf(800, 1000, 1200, 1500, 1800, 2000, 2500, 3000)
 private val MAX_RPMS = listOf(0) + (4000..9000 step 500)
+// Motorbikes and scooters: one to four cylinders, smaller engines, higher revs.
+private val BIKE_CYLINDERS = (1..4).toList()
+private val BIKE_ENGINE_SIZES = listOf(100, 110, 125, 150, 160, 200, 250, 300, 350, 400, 500, 650, 750, 1000, 1300)
+private val BIKE_MAX_RPMS = listOf(0) + (6000..16000 step 500)

@@ -55,7 +55,8 @@
 
 ### Car data from an OBD adapter (optional)
 - Works with Bluetooth OBD-II adapters (ELM327, Classic or BLE). Off by default; while off, nothing about it shows.
-- Each adapter is checked step by step before use. Add one or several; each car picks its adapter (two cars can share one) and keeps its own fuel type, engine size, cylinders, highest RPM and fuel colours.
+- Each adapter is checked step by step before use. Add one or several; each car, motorbike or scooter picks its adapter (two vehicles can share one) and keeps its own fuel type, engine size, cylinders, highest RPM and fuel colours.
+- Drives started by hand look for your saved adapters (3 tries each); the one that answers sets the vehicle. None answering: the drive is recorded without OBD.
 - The car's wheel speed leads speed and distance, corrected against GPS. If the adapter drops, the drive carries on with GPS.
 - Per trip: fuel used and economy (estimates), idling, RPM, warm-up, battery and the check-engine state.
 - Read-only: Hejje never clears fault codes or changes anything in the car.
