@@ -113,7 +113,18 @@ whether data is processed ephemerally, because the third-party services may keep
 
 ## 4. Permission declarations
 
-**Location in the background** (Policy → App content → Sensitive permissions):
+**Location in the background** (Policy → App content → Sensitive permissions, or "Location
+permissions" when reviewing a release).
+
+*App purpose* (313 of 500 characters):
+
+> Hejje Guruthu is a drive logger. It records the user's own car, motorbike and bicycle trips: the route, distance, time, speed, stops and where the vehicle was parked. Trips are kept on the phone, with no account, ads or analytics, and are shown as trip pages, a trip list and weekly, monthly and yearly summaries.
+
+*Location access: one feature that needs background location* (467 of 500 characters):
+
+> Automatic trip recording. When the phone connects to the user's vehicle over Bluetooth (the car stereo, or a bike's device), the app starts recording the trip in the background, without being opened. It stops when the vehicle disconnects or after 15 minutes without moving. Location is used only while a trip is recorded, and a notification shows the whole time. Without background access, trips would be missed, since the app is almost never on screen while driving.
+
+Longer version, for other forms:
 
 > Hejje Guruthu records drives automatically. When the phone connects to the user's car or bike
 > over Bluetooth, the app starts recording the trip's route in the background, and stops when the
@@ -133,7 +144,8 @@ step shows this, right before Android's own prompt:
 1. Install fresh (or clear the app's storage) and open it. Go through the guide to the
    "Allow it all the time" step, show the notice, tap "Open location setting" and choose
    "Allow all the time".
-2. Show Settings → Car with the car chosen and "Record automatically" on.
+2. Show Settings → Garage → your car, with its Bluetooth device added and "Start when Bluetooth
+   connects" on.
 3. Close the app. Connect the phone to the car (start the engine); show the "Recording"
    notification appearing by itself.
 4. Drive a short distance. Disconnect; show the trip saved in the app with its route.
