@@ -169,6 +169,7 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                 SettingRow(stringResource(R.string.settings_theme), stringResource(themeLabels[s.theme.coerceIn(0, 2)])) { picker = Picker.THEME }
                 SwitchRow(stringResource(R.string.settings_route_speed), stringResource(R.string.settings_route_speed_summary), s.routeBySpeed) { v -> set { it.copy(routeBySpeed = v) } }
                 Header(R.string.settings_maps)
+                SettingRow(stringResource(R.string.car_map_title), stringResource(com.canis.hejje.auto.CarSkin.of(s.carSkin).label), chevron = true) { onOpen(Routes.CAR_MAP) }
                 SettingRow(stringResource(R.string.settings_cache), stringResource(R.string.settings_cache_value, s.tileCacheMb)) { picker = Picker.CACHE }
                 SettingRow(stringResource(R.string.settings_cache_clear)) { MapEngine.clearCache(context); undo.show(msgCacheCleared) }
             }

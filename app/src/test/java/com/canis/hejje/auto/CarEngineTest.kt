@@ -2,7 +2,7 @@ package com.canis.hejje.auto
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Looper
 import androidx.car.app.CarContext
 import androidx.car.app.model.GridItem
@@ -198,16 +198,11 @@ class CarEngineTest {
     }
 
     @Test fun drawnEngine_staysInsideItsArea_inEveryState() {
-        val trace = LiveTrace()
-        val sim = DriveSim(lat = 12.92, lon = 77.67).apply { heading = 154.0 }.drive(60, 8f)
-        sim.points.forEach(trace::add)
-        val heading = trace.state.value.heading!!
-        val renderer = CarClusterRenderer(app)
+        val art = EngineArt()
         val dir = File("build/screens").apply { mkdirs() }
-        // Proportions of the car in the photo: the host's tile panel on the left, our area on the right.
-        val w = 1280
-        val h = 520
-        val area = Rect(560, 0, w, h)
+        val w = 720
+        val h = 360
+        val area = RectF(60f, 40f, 660f, 320f)
         val still = EngineMotion().apply { step(0.1f, null, 4) }
         val cases = listOf(
             Triple("idle", 4, engineAt(800f, 0f, 20f, 88f)),
@@ -227,51 +222,15 @@ class CarEngineTest {
         )
         for (dark in listOf(true, false)) for ((name, cylinders, e) in cases) {
             if (!dark && name !in setOf("idle", "cold", "waiting")) continue
-            val frame = CarFrame(
-                turn = heading, heading = headingLabel(heading), trace = trace.state.value, here = sim.points.last(), dark = dark,
-                readout = "14:32", engine = e, cylinders = cylinders, readoutLabel = "DRIVING", waiting = "Waiting for the OBD adapter",
-            )
             val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            renderer.draw(Canvas(bitmap), w, h, area, 1.5f, frame)
+            val canvas = Canvas(bitmap).apply { drawColor(if (dark) 0xFF1B2027.toInt() else 0xFFFFFFFF.toInt()) }
+            art.draw(canvas, area, cylinders, e, dark)
             File(dir, "auto-engine-$name${if (dark) "" else "-day"}.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-            // Outside the area only the background (gradient and grid) shows.
-            val ground = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { renderer.background(Canvas(it), w, h, 1.5f, dark) }
-            for (y in 0 until h step 2) {
-                for (x in 0 until area.left + 2) assertEquals("$name drew outside its area at $x,$y", ground.getPixel(x, y), bitmap.getPixel(x, y))
+            // Nothing outside its area (the puffs are kept in).
+            val bg = bitmap.getPixel(0, 0)
+            for (y in 0 until h step 3) for (x in 0 until w step 3) {
+                if (!area.contains(x.toFloat(), y.toFloat())) assertEquals("$name drew outside its area at $x,$y", bg, bitmap.getPixel(x, y))
             }
         }
-    }
-
-    @Test fun carTiles_withTheAdapter_areSix() {
-        WorkManagerTestInitHelper.initializeTestWorkManager(app)
-        runBlocking { app.container.settings.update { it.copy(onboardingDone = true, obdEnabled = true, obdAuto = false) } }
-        val car = TestCarContext.createCarContext(app).apply {
-            CarContext::class.java.getDeclaredField("mCarAppApiLevel").apply { isAccessible = true }.setInt(this, CarAppApiLevels.LEVEL_7)
-        }
-        val controller = app.container.controller
-        controller.manualStart()
-        val start = System.currentTimeMillis()
-        DriveSim(t = start, lat = 13.05, lon = 77.7).drive(30, 15f).points.forEach(controller::onLocation)
-        app.container.obd.showForTest(
-            ObdLive(ObdStatus.LIVE, sample(start, 2100f, coolant = 86f), 0, 4.1f, 9.0f, "L", connected = true,
-                tripFuel = 0.42f, tripIdleMs = 190_000, tripEconomy = 12.14f),
-        )
-        val screen = ClusterScreen(car)
-        repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(30) }
-        val template = screen.onGetTemplate() as MapWithContentTemplate
-        val grid = template.contentTemplate as GridTemplate
-        // Medium tiles: taller rows fill the panel.
-        assertEquals(GridTemplate.ITEM_SIZE_MEDIUM, grid.itemSize)
-        val tiles = grid.singleList!!.items.map { it as GridItem }
-        println("car tiles: " + tiles.joinToString { "${it.title} / ${it.text}" })
-        // Six tiles: no label line, so three rows fit; the estimates carry "≈" in the value.
-        assertEquals(6, tiles.size)
-        assertTrue(tiles.all { it.text == null })
-        assertEquals(listOf("000.3 km", "≈ 12.1 km/L", "86 °C", "54 km/h", "3:10", "≈ 0.42 L"), tiles.map { it.title.toString() })
-        assertEquals(
-            listOf(CarTileIcons.trip, CarTileIcons.fuel, CarTileIcons.coolant, CarTileIcons.top, CarTileIcons.idle, CarTileIcons.fuelUsed),
-            tiles.map { it.image },
-        )
-        controller.manualStop()
     }
 }

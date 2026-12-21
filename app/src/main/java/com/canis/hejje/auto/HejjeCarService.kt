@@ -9,7 +9,7 @@ import androidx.car.app.Session
 import androidx.car.app.validation.HostValidator
 import com.canis.hejje.R
 
-/** Android Auto entry point for the live drive dashboard. */
+/** Android Auto entry point: Hejje's own map. */
 class HejjeCarService : CarAppService() {
     override fun createHostValidator(): HostValidator =
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
@@ -20,14 +20,14 @@ class HejjeCarService : CarAppService() {
         }
 
     override fun onCreateSession(): Session = object : Session() {
-        private var dashboard: ClusterScreen? = null
+        private var screen: CarMapScreen? = null
 
         override fun onCreateScreen(intent: Intent): Screen =
-            ClusterScreen(carContext).also { dashboard = it }
+            CarMapScreen(carContext).also { screen = it }
 
         override fun onCarConfigurationChanged(newConfiguration: Configuration) {
             super.onCarConfigurationChanged(newConfiguration)
-            dashboard?.onCarConfigurationChanged()
+            screen?.onCarConfigurationChanged()
         }
     }
 }

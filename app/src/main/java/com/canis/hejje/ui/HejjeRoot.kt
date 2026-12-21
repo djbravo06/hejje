@@ -200,6 +200,7 @@ object Routes {
     const val ZONES = "zones"
     const val GITHUB = "github"
     const val GARAGE = "garage"
+    const val CAR_MAP = "car-map"
     fun vehicle(id: Long) = "vehicle/$id"
     const val ABOUT = "about"
     const val OBD = "obd"
@@ -435,6 +436,7 @@ private fun MainScaffold(container: AppContainer, openTripId: Long?, openReplay:
                     composable(Routes.PARKED) { ScreenBackground { ParkedScreen(onBack = { nav.popBackStack() }) } }
                     composable(Routes.HEALTH) { ScreenBackground { HealthScreen(onBack = { nav.popBackStack() }, onCar = { nav.navigate(Routes.GARAGE) }, onTrip = { nav.navigate(Routes.trip(it)) }) } }
                     composable(Routes.ZONES) { ScreenBackground { ZonesScreen(onBack = { nav.popBackStack() }) } }
+                    composable(Routes.CAR_MAP) { ScreenBackground { com.canis.hejje.ui.settings.CarMapSettingsScreen(onBack = { nav.popBackStack() }) } }
                     composable(Routes.GITHUB) { ScreenBackground { com.canis.hejje.ui.settings.GithubBackupScreen(onBack = { nav.popBackStack() }) } }
                     composable(Routes.GARAGE) {
                         ScreenBackground { com.canis.hejje.ui.settings.GarageScreen(onBack = { nav.popBackStack() }, onVehicle = { nav.navigate(Routes.vehicle(it)) }) }

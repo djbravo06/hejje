@@ -1,6 +1,5 @@
 package com.canis.hejje.auto
 
-import android.content.Context
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -11,274 +10,41 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.font.createFontFamilyResolver
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withTranslation
-import com.canis.hejje.domain.RawPoint
-import com.canis.hejje.recording.TraceState
-import com.canis.hejje.ui.trips.DarkDash
-import com.canis.hejje.ui.trips.DashColors
-import com.canis.hejje.ui.trips.LightDash
-import com.canis.hejje.ui.trips.compass
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** One frame of the car dashboard canvas. */
-internal class CarFrame(
-    val turn: Float,
-    /** "NE · 40°", or a dash while the direction is unknown (then nothing is written). */
-    val heading: String,
-    val trace: TraceState,
-    val here: RawPoint?,
-    val dark: Boolean,
-    /** The driving time ("16:45") while recording, else empty. */
-    val readout: String = "",
-    /** With the OBD adapter on: the engine to draw in place of the compass. */
-    val engine: EngineMotion? = null,
-    val cylinders: Int = 4,
-    /** Over the time, in the engine layout ("DRIVING"). */
-    val readoutLabel: String = "",
-    /** Under a faded engine while the adapter does not answer. */
-    val waiting: String = "",
-    /** The combustion chamber panel in place of the engine, with what the car reports now (null while it does not answer). */
-    val chamber: ChamberMotion? = null,
-    val reading: ChamberReading? = null,
-)
-
-/** What a frame drew, for layout tests: each text with its ink bounds, and the solid parts of drawings. */
+/** What a drawing drew, for layout tests: each text with its ink bounds, and the solid parts. */
 internal class Drawn(val what: String, val rect: RectF, val text: Boolean, val size: Float = 0f)
 
 /**
- * Draws the car screen's own area, scaled to fill what the host leaves free and centred in it.
- * Without the OBD adapter: the compass with the heading and driving time under it. With it: the
- * engine or the combustion chamber, the heading small in the top corner, and the driving time under it.
+ * The engine mascot: the engine from the side with its face, moving with [EngineMotion] (its
+ * pistons, lit cylinders, exhaust puffs, mood and marks), fitted into any rectangle. The car map
+ * draws it small in its box.
  */
-internal class CarClusterRenderer(context: Context) {
-    private val chamberRenderer = ChamberRenderer(context)
-    private val fonts = createFontFamilyResolver(context)
-    private val scope = CanvasDrawScope()
-    private var measurer: TextMeasurer? = null
-    private var measurerDensity = 0f
+internal class EngineArt {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     private val ring = RectF()
     private val rect = RectF()
     private val path = Path()
-    private val gray = Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }); alpha = 84 }
-    private val ink = Rect()
     /** The engine while the adapter does not answer: grey and faded. */
     private val greyLayer = Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }); alpha = 150 }
 
-    /** Set by tests: everything drawn is listed here. */
+    /** Set by tests: the parts drawn are listed here. */
     var record: MutableList<Drawn>? = null
-        set(value) { field = value; chamberRenderer.record = value }
 
-    private fun drawText(canvas: Canvas, s: String, x: Float, y: Float) {
-        canvas.drawText(s, x, y, paint)
-        record?.let { it += Drawn(s, textBounds(paint, s, x, y, ink), true, paint.textSize) }
-    }
-
-    fun draw(canvas: Canvas, width: Int, height: Int, visible: Rect, density: Float, f: CarFrame) {
-        val dash = if (f.dark) DarkDash else LightDash
-        val area = RectF(visible)
-        val pad = minOf(16f * density, area.width() * .03f, area.height() * .03f)
-        area.inset(pad, pad)
-        if (f.engine != null || f.chamber != null) {
-            background(canvas, width, height, density, f.dark)
-            panelLayout(canvas, area, density, f, dash)
-        } else {
-            compassLayout(canvas, width, height, area, density, f, dash)
-        }
-    }
-
-    private fun compassLayout(canvas: Canvas, width: Int, height: Int, area: RectF, density: Float, f: CarFrame, dash: DashColors) {
-        val m = measurer?.takeIf { measurerDensity == density }
-            ?: TextMeasurer(fonts, Density(density), LayoutDirection.Ltr, cacheSize = 32).also {
-                measurer = it
-                measurerDensity = density
-            }
-        // Heights as fractions of the dial's diameter d: the ring 1 (plus half its stroke on each
-        // side), a gap of .07, the heading's capitals .085, then (with the time under it) a gap of
-        // .06 and the time's digits .085. The block is centred on the area.
-        val stroke = .045f
-        val headingBase = 1 + stroke + .07f + .085f
-        val readout = f.readout.takeIf { it.isNotEmpty() }
-        val blockHeight = if (readout != null) headingBase + .06f + .085f else headingBase
-        val d = minOf(area.width() * .92f / (1 + stroke), area.height() * .96f / blockHeight).coerceAtLeast(1f)
-        val r = d / 2
-        val top = area.centerY() - d * blockHeight / 2
-        val cc = Offset(area.centerX(), top + d * stroke / 2 + r)
-
-        background(canvas, width, height, density, f.dark)
-        scope.draw(Density(density), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(canvas), Size(width.toFloat(), height.toFloat())) {
-            compass(dash, cc, r * .88f, f.turn, f.trace, f.here, m)
-        }
-        ring.set(cc.x - r, cc.y - r, cc.x + r, cc.y + r)
-        record?.let { it += Drawn("compass", RectF(ring).apply { inset(-d * stroke / 2, -d * stroke / 2) }, false) }
-        paint.reset()
-        paint.isAntiAlias = true
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = d * stroke
-        paint.strokeCap = Paint.Cap.ROUND
-        paint.color = dash.track.toArgb()
-        canvas.drawArc(ring, 135f, 270f, false, paint)
-
-        // Both lines share one size: the dial's, made smaller only if the wider one would not fit.
-        val heading = f.heading.takeIf { it.any(Char::isLetterOrDigit) }
-        var size = d * .085f / .72f
-        text(0, size, Paint.Align.CENTER)
-        val widest = listOfNotNull(heading, readout).maxOfOrNull(paint::measureText) ?: 0f
-        if (widest > area.width()) size *= area.width() / widest
-        heading?.let { text(dash.text.toArgb(), size, Paint.Align.CENTER); drawText(canvas, it, cc.x, top + d * headingBase) }
-        readout?.let { text(dash.accent.toArgb(), size, Paint.Align.CENTER); drawText(canvas, it, cc.x, top + d * blockHeight) }
-    }
-
-    private var gridKey = ""
-    private var minor = FloatArray(0)
-    private var major = FloatArray(0)
-
-    /**
-     * The whole surface's background, the host's tiles included, so the screen reads as one: the
-     * panel gradient and a faint blueprint grid, a line every 24 dp and a stronger one every fourth.
-     */
-    internal fun background(canvas: Canvas, width: Int, height: Int, density: Float, dark: Boolean) {
-        val dash = if (dark) DarkDash else LightDash
-        paint.reset()
-        paint.shader = LinearGradient(0f, 0f, 0f, height.toFloat(), dash.panelTop.toArgb(), dash.panelBottom.toArgb(), Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-        paint.shader = null
-        val key = "$width $height $density"
-        if (key != gridKey) {
-            gridKey = key
-            val step = 24f * density
-            val mi = ArrayList<Float>()
-            val ma = ArrayList<Float>()
-            var i = 0
-            var x = 0f
-            while (x <= width) { (if (i % 4 == 0) ma else mi).addAll(listOf(x, 0f, x, height.toFloat())); x += step; i++ }
-            i = 0
-            var y = 0f
-            while (y <= height) { (if (i % 4 == 0) ma else mi).addAll(listOf(0f, y, width.toFloat(), y)); y += step; i++ }
-            minor = mi.toFloatArray()
-            major = ma.toFloatArray()
-        }
-        paint.reset()
-        paint.color = if (dark) 0xFFFFFFFF.toInt() else 0xFF1D2330.toInt()
-        paint.strokeWidth = maxOf(1f, density * .75f)
-        paint.alpha = if (dark) 12 else 14
-        canvas.drawLines(minor, paint)
-        paint.alpha = if (dark) 24 else 26
-        canvas.drawLines(major, paint)
-    }
-
-    private fun text(color: Int, size: Float, align: Paint.Align, spacing: Float = .06f) {
-        paint.reset()
-        paint.isAntiAlias = true
-        paint.color = color
-        paint.textSize = size
-        paint.letterSpacing = spacing
-        paint.typeface = bold
-        paint.fontFeatureSettings = "tnum"
-        paint.textAlign = align
-    }
-
-    /** Text size that fits [s] in [width], starting from [size]. */
-    private fun fit(s: String, size: Float, width: Float): Float {
-        paint.textSize = size
-        val w = paint.measureText(s)
-        return if (w > width && w > 0f) size * width / w else size
-    }
-
-    /**
-     * Where 1.18.3's bottom row (the driving time under its label) began. The engine is sized
-     * against the space that layout left it, so it grows by a known step whatever the screen.
-     */
-    private fun legacyStripTop(area: RectF, density: Float, f: CarFrame): Float {
-        if (f.readout.isEmpty()) return area.bottom
-        val full = (area.height() * .1f).coerceAtMost(46f * density)
-        val timeSize = full * .95f
-        val labelSize = (full * .34f).coerceAtLeast(9f * density)
-        val labelBase = area.bottom - timeSize * .08f - timeSize * .95f
-        return if (f.readoutLabel.isEmpty()) labelBase else labelBase - labelSize * 1.6f
-    }
-
-    /** The driving time with a small clock before it, right-aligned at [right] on [base]. */
-    private fun clockTime(canvas: Canvas, right: Float, base: Float, size: Float, time: String, dash: DashColors) {
-        val color = dash.accent.toArgb()
-        text(color, size, Paint.Align.RIGHT, .02f)
-        drawText(canvas, time, right, base)
-        val w = paint.measureText(time)
-        val r = size * .4f
-        val cx = right - w - size * .3f - r
-        val cy = base - size * .37f
-        edge(size * .1f, color)
-        paint.strokeCap = Paint.Cap.ROUND
-        canvas.drawCircle(cx, cy, r, paint)
-        canvas.drawLine(cx, cy, cx, cy - r * .58f, paint)
-        canvas.drawLine(cx, cy, cx + r * .45f, cy, paint)
-        record?.let { it += Drawn("clock", RectF(cx - r, cy - r, cx + r, cy + r), false) }
-    }
-
-    private fun panelLayout(canvas: Canvas, area: RectF, density: Float, f: CarFrame, dash: DashColors) {
-        val h = area.height()
-        // The top-right corner: the heading, and under it a clock and the driving time, the same size.
-        val headingSize = (h * .05f).coerceIn(11f * density, 20f * density)
-        val line = headingSize * 1.45f
-        var lines = 0
-        if (f.heading.any(Char::isLetterOrDigit)) {
-            text(dash.muted.toArgb(), headingSize, Paint.Align.RIGHT, .02f)
-            drawText(canvas, f.heading, area.right, area.top + headingSize)
-            lines++
-        }
-        if (f.readout.isNotEmpty()) {
-            clockTime(canvas, area.right, area.top + headingSize + lines * line, headingSize, f.readout, dash)
-            lines++
-        }
-        // The panel fills the rest, under the corner's lines.
-        val top = area.top + headingSize * .15f + maxOf(lines, 1) * line
-        val bottom = area.bottom
-        val waitingSize = (h * .045f).coerceIn(10f * density, 18f * density)
-        val chamber = f.chamber
-        val live = chamber != null && chamber.live && f.reading != null
-        val box = RectF(area.left, top, area.right, if (live || f.waiting.isEmpty()) bottom else bottom - waitingSize * 2f)
-        // Where the chamber's text would be too small to read, the engine stands in (when given).
-        if (chamber != null && (f.engine == null || chamberRenderer.fits(RectF(area.left, top, area.right, bottom), density))) {
-            if (!live) canvas.saveLayer(null, gray) else canvas.save()
-            chamberRenderer.draw(canvas, box, density, chamber, f.reading, f.dark, dash)
-            canvas.restore()
-            if (!live && f.waiting.isNotEmpty()) waitingText(canvas, area, bottom, waitingSize, f, dash)
-            return
-        }
-        val e = f.engine ?: return
-        // The whole engine drawing (intake to the puffs' first stretch) inside, centred.
-        val engineBottom = if (!e.live && f.waiting.isNotEmpty()) bottom - waitingSize * 2f else bottom
-        val n = f.cylinders.coerceIn(EngineMotion.MIN_CYLINDERS, EngineMotion.MAX_CYLINDERS)
-        // Sized against the 1.18 engine in the space 1.18.3 gave it (GROW times as tall), as long as it fits; centred on the block.
-        val room = engineBottom - top
-        val oldRoom = legacyStripTop(area, density, f) - (bottom - engineBottom) - (area.top + headingSize * 1.6f)
-        val before = minOf(area.width() * .96f / OLD_W, oldRoom / OLD_H)
-        val sc = minOf(before * OLD_H * GROW / (Y1 - Y0), area.width() * .96f / (X1 - X0), room / (Y1 - Y0)).coerceAtLeast(0.01f)
+    /** Draws [e] with [cylinders] as large as fits in [area], centred; the puffs stay inside it. */
+    fun draw(canvas: Canvas, area: RectF, cylinders: Int, e: EngineMotion, dark: Boolean) {
+        if (area.width() <= 0f || area.height() <= 0f) return
+        val n = cylinders.coerceIn(EngineMotion.MIN_CYLINDERS, EngineMotion.MAX_CYLINDERS)
+        val sc = minOf(area.width() / (X1 - X0), area.height() / (Y1 - Y0))
         val ox = area.centerX() - (X0 + X1) / 2f * sc
-        val oy = (top + engineBottom) / 2f - (Y0 + Y1) / 2f * sc
+        val oy = area.centerY() - (Y0 + Y1) / 2f * sc
         record?.let { it += Drawn("engine", RectF(ox + 56f * sc, oy + 73f * sc, ox + 824f * sc, oy + 630f * sc), false) }
-        // Puffs drift right: keep everything inside the area the host left free.
-        canvas.withClip(area) { engine(canvas, ox, oy, sc, n, e, f.dark) }
-        if (!e.live && f.waiting.isNotEmpty()) waitingText(canvas, area, bottom, waitingSize, f, dash)
-    }
-
-    private fun waitingText(canvas: Canvas, area: RectF, bottom: Float, size: Float, f: CarFrame, dash: DashColors) {
-        text(dash.muted.toArgb(), size, Paint.Align.CENTER, .01f)
-        paint.typeface = Typeface.DEFAULT
-        paint.textSize = fit(f.waiting, size, area.width())
-        drawText(canvas, f.waiting, area.centerX(), bottom - size * .4f)
+        canvas.withClip(area) { engine(canvas, ox, oy, sc, n, e, dark) }
     }
 
     private fun fill(color: Int) {
@@ -631,16 +397,11 @@ internal class CarClusterRenderer(context: Context) {
     }
 
     private companion object {
-        /** The engine drawing's extent in its own units, centred on the block (x 441). */
+        /** The drawing's extent in its own units, centred on the block (x 441). */
         const val X0 = 32f
         const val X1 = 850f
         const val Y0 = 66f
         const val Y1 = 640f
-        /** The 1.18 engine's drawing (units), which the new one is sized against. */
-        const val OLD_W = 380f
-        const val OLD_H = 176f
-        /** The engine is drawn this much taller than the 1.18 one in 1.18.3's space, when it fits: 5% (1.18.3), then 10% more (1.18.4). */
-        const val GROW = 1.05f * 1.10f
         const val PIVOT_X = 441f
         const val PIVOT_Y = 628f
         const val FACE_X = 441f

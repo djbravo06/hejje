@@ -44,8 +44,9 @@ GitHub release), and the privacy policy is published.
 > • Made on your phone; share it or save it to your gallery
 >
 > ON ANDROID AUTO
-> • A compass with the road you've driven, and your live speed and driving time
-> • Trip distance, average speed, elevation and top speed beside it
+> • Hejje's own map on the whole car screen: the road and area you're on, the drive so far and your places
+> • A small box with your speed, the drive and the engine mascot
+> • Ten map styles, 3D buildings, heading-up or north-up
 >
 > YOUR DATA STAYS YOURS
 > • Trips are stored only on your phone
@@ -177,9 +178,11 @@ reset it.
 ## 6. Android Auto
 
 In Play Console: Release → Setup → Advanced settings → Form factors → add **Android Auto** and
-accept the car app quality terms. The car app is a "points of interest" app: your saved stops,
-with navigation to them. Google reviews car apps separately; if the car review asks for changes,
-the phone app can go live meanwhile.
+accept the car app quality terms. The car app is in the **navigation** category: a free-drive map
+(your position, the road you're on, the drive so far and your places) without turn-by-turn
+directions. Google's car app quality guidelines for navigation apps expect turn-by-turn guidance, so
+the car review may ask for it or reject the Android Auto part; the phone app can go live meanwhile.
+If that happens, reply in the review with what the map does, or ask for directions to be added.
 
 ## 7. Release order
 

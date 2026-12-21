@@ -38,7 +38,7 @@
     <uses-feature android:name="android.hardware.sensor.barometer" android:required="false" />
 
     <!-- Android Auto: the live cluster is drawn by the app beside Android Auto's own card. -->
-    <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
+    <uses-permission android:name="androidx.car.app.NAVIGATION_TEMPLATES" />
     <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
 
     <application
@@ -86,7 +86,7 @@
             android:label="${appLabel}">
             <intent-filter>
                 <action android:name="androidx.car.app.CarAppService" />
-                <category android:name="androidx.car.app.category.POI" />
+                <category android:name="androidx.car.app.category.NAVIGATION" />
             </intent-filter>
         </service>
 

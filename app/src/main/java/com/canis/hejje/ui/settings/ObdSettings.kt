@@ -32,9 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.canis.hejje.R
-import com.canis.hejje.auto.ChamberReading
 import com.canis.hejje.auto.EngineMotion
-import com.canis.hejje.data.CarPanel
 import com.canis.hejje.data.SettingsData
 import com.canis.hejje.obd.FuelType
 import com.canis.hejje.obd.ObdAdapter
@@ -54,8 +52,6 @@ import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
 
-private enum class ObdPicker { PANEL }
-
 /**
  * The "Car data (OBD)" part of Settings: one switch while off; the adapters, connecting and the
  * car screen while on. Which adapter each car uses, and its engine, are set on the car in the Garage.
@@ -65,7 +61,6 @@ fun ObdSettings(s: SettingsData, onOpen: (String) -> Unit) {
     val container = LocalContainer.current
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var picker by remember { mutableStateOf<ObdPicker?>(null) }
     var renaming by remember { mutableStateOf<ObdAdapter?>(null) }
     var removing by remember { mutableStateOf<ObdAdapter?>(null) }
     fun set(change: (SettingsData) -> SettingsData) {
@@ -96,24 +91,12 @@ fun ObdSettings(s: SettingsData, onOpen: (String) -> Unit) {
         SwitchRow(stringResource(R.string.obd_auto), stringResource(R.string.obd_auto_summary), s.obdAuto) { v -> set { it.copy(obdAuto = v) } }
     }
     SettingRow(stringResource(R.string.garage), stringResource(R.string.obd_cars_note), chevron = true) { onOpen(Routes.GARAGE) }
-    // The chamber is offered only when the car reports what it needs (air, an oxygen sensor, the fuel system status).
-    val profile = remember(s.obdAdaptersJson, s.obdProfile, s.vehiclesJson, s.lastVehicleId) { container.obd.profile(s, s.lastVehicleId) }
-    val panels = CarPanel.entries.filter { it != CarPanel.CHAMBER || ChamberReading.supported(profile, s.car(s.lastVehicleId).fuel) }
-    val panel = CarPanel.of(s.carPanel).takeIf { it in panels } ?: CarPanel.AUTOMATIC
-    SettingRow(stringResource(R.string.obd_car_panel), panelLabel(panel, withSummary = true)) { picker = ObdPicker.PANEL }
     Text(
         stringResource(R.string.obd_read_only),
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = ScreenPadding).padding(top = 4.dp, bottom = 8.dp),
     )
 
-    when (picker) {
-        ObdPicker.PANEL -> ChoiceDialog(
-            stringResource(R.string.obd_car_panel), panels.map { it to panelLabel(it, withSummary = false) }, panel,
-            onSelect = { v -> set { it.copy(carPanel = v.ordinal) } }, onDismiss = { picker = null },
-        )
-        null -> Unit
-    }
     renaming?.let { a ->
         var name by remember(a.id) { mutableStateOf(a.name) }
         AlertDialog(
@@ -196,14 +179,6 @@ fun Chip(text: String, neutral: Boolean = false) {
         modifier = Modifier.background(if (neutral) scheme.surfaceVariant else scheme.primaryContainer, RoundedCornerShape(8.dp))
             .padding(horizontal = 7.dp, vertical = 2.dp),
     )
-}
-
-@Composable
-private fun panelLabel(p: CarPanel, withSummary: Boolean): String = when (p) {
-    CarPanel.AUTOMATIC -> stringResource(R.string.obd_car_panel_auto) + if (withSummary) " · " + stringResource(R.string.obd_car_panel_auto_summary) else ""
-    CarPanel.ENGINE -> stringResource(R.string.obd_car_panel_engine)
-    CarPanel.CHAMBER -> stringResource(R.string.obd_car_panel_chamber) + if (withSummary) " · " + stringResource(R.string.obd_car_panel_chamber_summary) else ""
-    CarPanel.COMPASS -> stringResource(R.string.obd_car_panel_compass)
 }
 
 fun fuelLabel(f: FuelType) = when (f) {

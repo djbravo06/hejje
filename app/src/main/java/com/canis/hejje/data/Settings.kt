@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -89,8 +90,16 @@ data class SettingsData(
     val cylinders: Int = 4,
     /** The engine's highest RPM (0: not set); readings above it are adapter errors, see [com.canis.hejje.obd.RpmLimit]. */
     val maxRpm: Int = 0,
-    /** What the car screen draws beside the tiles: see [CarPanel]. */
-    val carPanel: Int = 0,
+    /** The car screen map's skin: a [com.canis.hejje.auto.CarSkin] key ("auto" follows the car's day and night). */
+    val carSkin: String = "auto",
+    /** The car map keeps north up instead of turning with the vehicle. */
+    val carNorthUp: Boolean = false,
+    /** The car map's zoom, as the driver left it (it does not change by itself). */
+    val carZoom: Float = 16.5f,
+    /** Raised buildings on the car map. */
+    val car3d: Boolean = true,
+    /** Places left off the car map (their ids). */
+    val carHiddenPlaces: Set<Long> = emptySet(),
     /** Wheel speed correction learned from GPS, and from how many readings. */
     val obdScale: Float = 1f,
     val obdScaleCount: Int = 0,
@@ -236,7 +245,11 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val engineCc = intPreferencesKey("engineCc")
         val cylinders = intPreferencesKey("cylinders")
         val maxRpm = intPreferencesKey("maxRpm")
-        val carPanel = intPreferencesKey("carPanel")
+        val carSkin = stringPreferencesKey("carSkin")
+        val carNorthUp = booleanPreferencesKey("carNorthUp")
+        val car3d = booleanPreferencesKey("car3d")
+        val carZoom = floatPreferencesKey("carZoom")
+        val carHiddenPlaces = stringSetPreferencesKey("carHiddenPlaces")
         val obdScale = floatPreferencesKey("obdScale")
         val obdScaleCount = intPreferencesKey("obdScaleCount")
         val vehicles = stringPreferencesKey("vehicles")
@@ -277,7 +290,9 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             obdEnabled = p[K.obdEnabled] ?: d.obdEnabled, obdAuto = p[K.obdAuto] ?: d.obdAuto,
             obdAddress = p[K.obdAddress], obdName = p[K.obdName], obdTransport = p[K.obdTransport],
             obdProfile = p[K.obdProfile], obdCheckedAt = p[K.obdCheckedAt] ?: 0,
-            fuelType = p[K.fuelType] ?: d.fuelType, engineCc = p[K.engineCc] ?: d.engineCc, cylinders = p[K.cylinders] ?: d.cylinders, maxRpm = p[K.maxRpm] ?: d.maxRpm, carPanel = p[K.carPanel] ?: d.carPanel,
+            fuelType = p[K.fuelType] ?: d.fuelType, engineCc = p[K.engineCc] ?: d.engineCc, cylinders = p[K.cylinders] ?: d.cylinders, maxRpm = p[K.maxRpm] ?: d.maxRpm,
+            carSkin = p[K.carSkin] ?: d.carSkin, carNorthUp = p[K.carNorthUp] ?: d.carNorthUp, car3d = p[K.car3d] ?: d.car3d, carZoom = p[K.carZoom] ?: d.carZoom,
+            carHiddenPlaces = p[K.carHiddenPlaces]?.mapNotNull(String::toLongOrNull)?.toSet() ?: emptySet(),
             obdScale = p[K.obdScale] ?: d.obdScale, obdScaleCount = p[K.obdScaleCount] ?: 0,
             vehiclesJson = p[K.vehicles], lastVehicleId = p[K.lastVehicleId] ?: d.lastVehicleId, obdAdaptersJson = p[K.obdAdapters],
         )
@@ -298,7 +313,9 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         set(K.stopReminders, s.stopReminders); set(K.lastFoodAt, s.lastFoodAt); set(K.lastCoffeeAt, s.lastCoffeeAt)
         set(K.obdEnabled, s.obdEnabled); set(K.obdAuto, s.obdAuto); set(K.obdAddress, s.obdAddress); set(K.obdName, s.obdName)
         set(K.obdTransport, s.obdTransport); set(K.obdProfile, s.obdProfile); set(K.obdCheckedAt, s.obdCheckedAt)
-        set(K.fuelType, s.fuelType); set(K.engineCc, s.engineCc); set(K.cylinders, s.cylinders); set(K.maxRpm, s.maxRpm); set(K.carPanel, s.carPanel); set(K.obdScale, s.obdScale); set(K.obdScaleCount, s.obdScaleCount)
+        set(K.fuelType, s.fuelType); set(K.engineCc, s.engineCc); set(K.cylinders, s.cylinders); set(K.maxRpm, s.maxRpm); set(K.obdScale, s.obdScale); set(K.obdScaleCount, s.obdScaleCount)
+        set(K.carSkin, s.carSkin); set(K.carNorthUp, s.carNorthUp); set(K.car3d, s.car3d); set(K.carZoom, s.carZoom)
+        set(K.carHiddenPlaces, s.carHiddenPlaces.takeIf { it.isNotEmpty() }?.map(Long::toString)?.toSet())
         set(K.vehicles, s.vehiclesJson); set(K.lastVehicleId, s.lastVehicleId); set(K.obdAdapters, s.obdAdaptersJson)
     }
 
@@ -375,17 +392,3 @@ object StopReminders {
     const val VOICE = 2
 }
 
-/** The car screen's panel beside the tiles. Ordinals are stored: only add at the end. */
-enum class CarPanel {
-    /** The engine with the OBD adapter, the compass without. */
-    AUTOMATIC,
-    ENGINE,
-    /** One cylinder cut open, with the injector, air, fuel and exhaust from the car's readings. */
-    CHAMBER,
-    COMPASS,
-    ;
-
-    companion object {
-        fun of(value: Int): CarPanel = entries.getOrElse(value) { AUTOMATIC }
-    }
-}

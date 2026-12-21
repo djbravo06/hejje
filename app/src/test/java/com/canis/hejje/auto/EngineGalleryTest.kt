@@ -2,7 +2,7 @@ package com.canis.hejje.auto
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Rect
+import android.graphics.RectF
 import androidx.test.core.app.ApplicationProvider
 import com.canis.hejje.HejjeApp
 import com.canis.hejje.domain.DriveSim
@@ -67,23 +67,14 @@ class EngineGalleryTest {
         return e
     }
 
-    @Test fun everyLook_onTheCarScreen() {
-        val trace = LiveTrace()
-        val sim = DriveSim(lat = 12.92, lon = 77.67).apply { heading = 154.0 }.drive(60, 8f)
-        sim.points.forEach(trace::add)
-        val heading = trace.state.value.heading!!
-        val renderer = CarClusterRenderer(app)
+    @Test fun everyLook_inTheCarMapBox() {
+        val art = EngineArt()
         val dir = File("build/screens/engine-gallery").apply { mkdirs() }
-        val w = 1280
-        val h = 520
-        val area = Rect(560, 0, w, h)
+        val area = RectF(20f, 20f, 400f, 286f)
         for (dark in listOf(true, false)) for (look in Look.entries) {
-            val frame = CarFrame(
-                turn = heading, heading = headingLabel(heading), trace = trace.state.value, here = sim.points.last(), dark = dark,
-                readout = "14:32", engine = engine(look), cylinders = 4, readoutLabel = "DRIVING", waiting = "Waiting for the OBD adapter",
-            )
-            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            renderer.draw(Canvas(bitmap), w, h, area, 1.5f, frame)
+            val bitmap = Bitmap.createBitmap(420, 306, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap).apply { drawColor(if (dark) 0xFF1B2027.toInt() else 0xFFFFFFFF.toInt()) }
+            art.draw(canvas, area, 4, engine(look), dark)
             File(dir, "${look.name.lowercase()}${if (dark) "" else "-day"}.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         }
     }

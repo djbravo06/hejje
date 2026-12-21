@@ -68,7 +68,7 @@
 - **Replay video:** a short vertical video of any trip or part of one, made on the phone: a 3D view over real terrain with the real sky and weather of that hour, road and town names along the way.
 - **Stop reminders:** name a stop after you park; later drives tell you when it's coming up.
 - **Parked car:** where you left each vehicle and how long ago.
-- **Android Auto:** a compass with the road you've driven, live speed, driving time and trip figures.
+- **Android Auto:** Hejje's own map over the whole car screen. It turns with you (or keeps north up), names the road and area you're on, draws the drive so far and your places with their full names, and keeps a small box with your speed, the drive and the engine mascot. Ten styles: Automatic, Hejje day and night, Neon dusk, Atlas, Blueprint, Radar, Sunset, Arctic and Terrain, with optional 3D buildings. No turn-by-turn directions.
 - **Home-screen widget:** this week's distance, where you parked and **Start drive**; while recording, the drive's distance and time and **Stop drive**.
 
 <p align="center">
@@ -79,7 +79,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/store/auto-cluster.png" alt="Android Auto: compass, speed, driving time and trip figures" width="80%">
+  <img src="docs/store/auto-map.png" alt="Android Auto: Hejje's own map with the road name, the drive and the speed box with the engine" width="80%">
 </p>
 
 ## Private by design

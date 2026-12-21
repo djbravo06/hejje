@@ -87,8 +87,12 @@ code.
 
 ## Android Auto
 
-On Android Auto the app shows your current drive and your saved stops on the car's screen. This
-uses the same information stored on your phone; nothing extra is collected.
+On Android Auto the app shows its own map with your position, the current drive and your saved
+places on the car's screen. While that screen is open the app reads your location to move the map,
+even when no trip is being recorded; it is not stored unless a trip is recorded. Map tiles come from
+OpenFreeMap (and, for the Terrain style, elevation tiles from Amazon Web Services' public terrain
+tiles), the same services the phone's maps and the replay already use. Road and area names are read
+from those map tiles on the phone; no address lookup is made for them.
 
 ## Sharing, export and backup
 

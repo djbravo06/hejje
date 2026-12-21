@@ -336,90 +336,52 @@ class EngineStressTest {
         return e
     }
 
-    /** Every face, every cylinder count, day and night, at ordinary and extreme sizes: drawn, inside, readable. */
-    @Test fun everyLook_everySize_drawsInsideWithoutOverlap() {
+    /** Every face, every cylinder count, day and night, at ordinary and extreme sizes: drawn inside its area. */
+    @Test fun everyLook_everySize_drawsInside() {
         File(out, "drawing.txt").delete()
-        val trace = LiveTrace()
-        val sim = DriveSim(lat = 12.92, lon = 77.67).apply { heading = 154.0 }.drive(60, 8f)
-        sim.points.forEach(trace::add)
-        val heading = trace.state.value.heading!!
-        val renderer = CarClusterRenderer(app)
-        data class Size(val name: String, val w: Int, val h: Int, val area: Rect, val density: Float)
-        val sizes = listOf(
-            Size("car-photo", 1280, 520, Rect(560, 0, 1280, 520), 1.5f),
-            Size("dhu-800x480", 800, 480, Rect(330, 0, 800, 480), 1f),
-            Size("ultrawide", 2560, 720, Rect(1200, 0, 2560, 720), 2f),
-            Size("very-short", 1920, 300, Rect(900, 0, 1920, 300), 1.5f),
-            Size("tall-narrow", 600, 1200, Rect(200, 0, 600, 1200), 2f),
-            Size("tiny", 320, 240, Rect(160, 0, 320, 240), .75f),
-            Size("hi-dpi", 2400, 900, Rect(1050, 0, 2400, 900), 4f),
-            Size("empty-area", 800, 480, Rect(800, 0, 800, 480), 1f),
-        )
+        val art = EngineArt()
+        // The car map box's engine at several densities, plus extreme shapes.
+        val areas = listOf(RectF(10f, 10f, 74f, 55f), RectF(10f, 10f, 136f, 98f), RectF(10f, 10f, 260f, 190f), RectF(10f, 10f, 600f, 60f), RectF(10f, 10f, 40f, 300f))
         var drawn = 0
         val problems = ArrayList<String>()
-        for (s in sizes) for (look in Look.entries) for (cylinders in listOf(0, 2, 3, 4, 5, 6, 12)) for (dark in listOf(true, false)) {
-            if (cylinders !in setOf(3, 4) && (s.name != "car-photo" || !dark)) continue
+        for (area in areas) for (look in Look.entries) for (cylinders in listOf(0, 2, 3, 4, 5, 6, 12)) for (dark in listOf(true, false)) {
             val e = engineIn(look.name, cylinders)
             if (look != Look.NO_ADAPTER && look != Look.OFF) assertEquals("$look set-up", look, e.mood.look)
             val record = ArrayList<Drawn>()
-            renderer.record = record
-            val frame = CarFrame(
-                turn = heading, heading = headingLabel(heading), trace = trace.state.value, here = sim.points.last(), dark = dark,
-                readout = "14:32", engine = e, cylinders = cylinders, readoutLabel = "DRIVING", waiting = "Waiting for the OBD adapter",
-            )
-            val bitmap = Bitmap.createBitmap(s.w, s.h, Bitmap.Config.ARGB_8888)
-            renderer.draw(Canvas(bitmap), s.w, s.h, s.area, s.density, frame)
+            art.record = record
+            val w = (area.right + 10f).toInt(); val h = (area.bottom + 10f).toInt()
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            art.draw(Canvas(bitmap), area, cylinders, e, dark)
             drawn++
-            if (s.area.width() == 0) continue
-            // Nothing drawn left of the host's panel edge: only the background (gradient and grid).
-            val ground = Bitmap.createBitmap(s.w, s.h, Bitmap.Config.ARGB_8888).also { renderer.background(Canvas(it), s.w, s.h, s.density, dark) }
-            for (y in 0 until s.h step 4) {
-                for (x in 0 until s.area.left step 3) if (bitmap.getPixel(x, y) != ground.getPixel(x, y)) { problems += "${s.name} $look: drew outside at $x,$y"; break }
+            for (y in 0 until h step 2) for (x in 0 until w step 2) {
+                if (!area.contains(x.toFloat(), y.toFloat()) && bitmap.getPixel(x, y) != 0) { problems += "$area $look: drew outside at $x,$y"; break }
             }
             val engine = record.firstOrNull { it.what == "engine" }?.rect
-            val area = RectF(s.area)
-            val texts = record.filter { it.text }
-            if (engine != null) {
-                if (!area.contains(engine)) problems += "${s.name} $look cyl=$cylinders: engine $engine outside area $area"
-                for (t in texts) if (RectF.intersects(engine, t.rect)) problems += "${s.name} $look: engine overlaps text '${t.what}'"
-                if (engine.width() < 60f) problems += "${s.name}: engine only ${engine.width().toInt()} px wide"
-            }
-            for (t in texts) if (!area.contains(t.rect)) problems += "${s.name} $look: text '${t.what}' outside area"
+            if (engine == null || !RectF(area).apply { inset(-1f, -1f) }.contains(engine)) problems += "$area $look cyl=$cylinders: engine $engine outside"
         }
-        renderer.record = null
+        art.record = null
         note("drawing", "frames=$drawn problems=${problems.size}")
         problems.distinct().forEach { note("drawing", it) }
         assertEquals(emptyList<String>(), problems.distinct())
     }
 
-    /** One picture of every face for the report (night, the car's proportions), and one by day. */
+    /** One picture of every face for the report, night and day. */
     @Test fun contactSheet() {
-        val trace = LiveTrace()
-        val sim = DriveSim(lat = 12.92, lon = 77.67).apply { heading = 154.0 }.drive(60, 8f)
-        sim.points.forEach(trace::add)
-        val heading = trace.state.value.heading!!
-        val renderer = CarClusterRenderer(app)
-        val cw = 720
-        val ch = 520
+        val art = EngineArt()
+        val cw = 360
+        val ch = 260
         val cols = 4
         for (dark in listOf(true, false)) {
             val looks = Look.entries
             val rows = (looks.size + cols - 1) / cols
-            val sheet = Bitmap.createBitmap(cw * cols / 2, (ch + 40) * rows / 2, Bitmap.Config.ARGB_8888)
+            val sheet = Bitmap.createBitmap(cw * cols, (ch + 24) * rows, Bitmap.Config.ARGB_8888)
             val sc = Canvas(sheet)
-            sc.drawColor(if (dark) Color.rgb(20, 22, 26) else Color.WHITE)
+            sc.drawColor(if (dark) Color.rgb(27, 32, 39) else Color.WHITE)
             val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 15f; color = if (dark) Color.WHITE else Color.BLACK }
             for ((i, look) in looks.withIndex()) {
-                val e = engineIn(look.name, 3)
-                val frame = CarFrame(
-                    turn = heading, heading = headingLabel(heading), trace = trace.state.value, here = sim.points.last(), dark = dark,
-                    readout = "14:32", engine = e, cylinders = 3, readoutLabel = "DRIVING", waiting = "Waiting for the OBD adapter",
-                )
-                val b = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
-                renderer.draw(Canvas(b), cw, ch, Rect(0, 0, cw, ch), 1.5f, frame)
-                val x = (i % cols) * cw / 2f
-                val y = (i / cols) * (ch + 40) / 2f
-                sc.drawBitmap(Bitmap.createScaledBitmap(b, cw / 2, ch / 2, true), x, y + 20f, null)
+                val x = (i % cols) * cw.toFloat()
+                val y = (i / cols) * (ch + 24f)
+                art.draw(sc, RectF(x + 10f, y + 24f, x + cw - 10f, y + 24f + ch - 10f), 3, engineIn(look.name, 3), dark)
                 sc.drawText(look.name, x + 8f, y + 16f, label)
             }
             File(out, "faces-${if (dark) "night" else "day"}.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }

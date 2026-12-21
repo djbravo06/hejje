@@ -26,7 +26,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.canis.hejje.HejjeApp
 import com.canis.hejje.MainActivity
-import com.canis.hejje.auto.ClusterScreen
+import com.canis.hejje.auto.CarMapScreen
 import com.canis.hejje.domain.DriveSim
 import com.canis.hejje.domain.HejjeJson
 import com.canis.hejje.obd.ObdProfile
@@ -88,33 +88,17 @@ class ObdNoAdapterTest {
         File(dir, "no-adapter-$name.png").outputStream().use { rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun carScreen(): ClusterScreen {
+    private fun carScreen(): CarMapScreen {
         val car = TestCarContext.createCarContext(app).apply {
             CarContext::class.java.getDeclaredField("mCarAppApiLevel").apply { isAccessible = true }.setInt(this, CarAppApiLevels.LEVEL_7)
         }
-        return ClusterScreen(car)
+        return CarMapScreen(car)
     }
 
-    /** The real Android Auto template's four tiles, drawn as the car shows them (value over label). */
-    private fun carTiles(name: String, screen: ClusterScreen) {
+    /** The car screen keeps its map while the adapter is missing: no engine tiles to empty out. */
+    private fun carMap(screen: CarMapScreen) {
         repeat(20) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(50) }
-        val template = screen.onGetTemplate() as MapWithContentTemplate
-        val tiles = (template.contentTemplate as GridTemplate).singleList!!.items.map { it as GridItem }
-        val bitmap = Bitmap.createBitmap(1000, 260, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bitmap).apply { drawColor(Color.rgb(18, 20, 24)) }
-        val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(36, 39, 46) }
-        val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 44f; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
-        val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(170, 174, 182); textSize = 28f; textAlign = Paint.Align.CENTER }
-        tiles.forEachIndexed { i, t ->
-            val x = 20f + i * 245f
-            c.drawRoundRect(RectF(x, 30f, x + 225f, 230f), 24f, 24f, box)
-            c.drawText(t.title.toString(), x + 112f, 135f, title)
-            c.drawText(t.text.toString(), x + 112f, 185f, label)
-        }
-        File(File("build/screens"), "no-adapter-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        println("car tiles ($name): " + tiles.joinToString { "${it.title} / ${it.text}" })
-        // Never connected: the GPS tiles stay, no empty engine tiles.
-        org.junit.Assert.assertEquals(listOf("Trip", "Avg speed", "Elevation", "Top speed"), tiles.map { it.text.toString() })
+        org.junit.Assert.assertTrue(screen.onGetTemplate() is androidx.car.app.navigation.model.NavigationTemplate)
     }
 
     @Test fun handStartedDrive_searchesQuietly_andGoesOnWithoutObd() {
@@ -162,7 +146,7 @@ class ObdNoAdapterTest {
         shot("1-drive-start")
         val screen = carScreen()
         driveUntil(12)
-        carTiles("2-car-tiles", screen)
+        carMap(screen)
 
         driveUntil(60)
         shot("3-drive-later")
