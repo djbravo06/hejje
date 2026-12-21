@@ -19,6 +19,8 @@ import com.canis.hejje.domain.RawPoint
 import com.canis.hejje.domain.RecordingStateMachine
 import com.canis.hejje.domain.RecordingStateMachine.Effect
 import com.canis.hejje.domain.Garage
+import com.canis.hejje.domain.MotionCheck
+import com.canis.hejje.domain.VehicleKind
 import com.canis.hejje.domain.StillWatch
 import com.canis.hejje.domain.Vehicle
 import com.canis.hejje.domain.TripProcessor
@@ -98,6 +100,28 @@ class RecordingController(
     private var pendingPassenger = false
     /** The next stop throws the drive away: it never moved. */
     private var discardNext = false
+
+    /** Set just before a motion start: what detected it (DriveLog.MOTION_*), and how fast counts as travel. */
+    private var pendingMotion: String? = null
+    private var pendingMotionKmh = MotionCheck.fastKmh(null)
+    /** The drive was started by motion and is kept only once GPS shows real travel (null: confirmed, or not a motion drive). */
+    private var motionCheck: MotionCheck? = null
+    /** The device whose drive Android refused to start: tapping the notification starts it. */
+    private var refusedDevice: String? = null
+    private var refusedAuto = false
+
+    /** Whether the drive being recorded was started by motion (kept across restarts). */
+    private var motionDrive: Boolean
+        get() = prefs.getBoolean(KEY_MOTION, false)
+        set(value) = prefs.edit(commit = true) { putBoolean(KEY_MOTION, value) }
+    /** When Android last said you were walking during this drive (0: not since moving). */
+    private var walkingSince: Long
+        get() = prefs.getLong(KEY_WALKING, 0)
+        set(value) = prefs.edit { putLong(KEY_WALKING, value) }
+    /** When the last drive ended, or a motion start was thrown away: no motion drive starts too soon after. */
+    private var lastEndedAt: Long
+        get() = prefs.getLong(KEY_LAST_END, 0)
+        set(value) = prefs.edit { putLong(KEY_LAST_END, value) }
 
     private var still: StillWatch? = null
     private var stillWarningShown = false
@@ -186,6 +210,81 @@ class RecordingController(
 
     fun manualStart() = onMain { apply(machine.onManualStart(now())) }
 
+    /**
+     * Movement was detected: [source] is DriveLog.MOTION_VEHICLE (Android: in a vehicle),
+     * MOTION_BICYCLE (on a bicycle) or MOTION_PARKING (left the spot where it was parked). Starts a
+     * drive when "Start by motion" is on, nothing is recording, and none ended a moment ago.
+     */
+    fun motionDetected(source: String, bicycle: Boolean = false) = onMain {
+        val s = settings.current
+        if (!s.motionStart || machine.state.recording || _watch.value != null) return@onMain
+        if (now() - lastEndedAt < MotionCheck.COOLDOWN_MS) return@onMain
+        log?.add(LogKind.MOTION_DETECTED, source)
+        // A vehicle's own device connected right now says which vehicle; a bicycle when you have exactly one.
+        val connected = machine.state.device?.takeIf { machine.state.carConnected }
+        val byDevice = connected?.let { Garage.forDevice(s.vehicles, it, s.lastVehicleId) }
+        val bikes = Garage.active(s.vehicles).filter { it.kind == VehicleKind.BICYCLE }
+        val vehicle = byDevice ?: if (bicycle && bikes.size == 1) bikes.first() else null
+        pendingVehicle = vehicle?.id ?: Vehicle.UNSET_ID
+        pendingPassenger = false
+        pendingMotion = source
+        pendingMotionKmh = MotionCheck.fastKmh(if (bicycle) VehicleKind.BICYCLE else vehicle?.kind)
+        apply(machine.onMotionStart(now()))
+        pendingVehicle = null
+        pendingMotion = null
+    }
+
+    /** Android says you are walking (or standing): a motion drive may end early, once GPS is slow too. */
+    fun walkingDetected() = onMain {
+        if (machine.state.recording && motionDrive) {
+            walkingSince = now()
+            checkStill()
+        }
+    }
+
+    /** Android says you are in a vehicle or on a bicycle again: walking no longer counts. */
+    fun ridingDetected() = onMain { if (walkingSince != 0L) walkingSince = 0 }
+
+    /**
+     * A missed connection: a vehicle's device that is connected right now while nothing records and
+     * Android never told us (the app was asleep or killed, or Bluetooth was on before the app was).
+     * [afterBoot]: what was known before the phone restarted no longer holds.
+     */
+    fun catchUp(afterBoot: Boolean = false) = onMain {
+        val s = settings.current
+        if (!s.autoRecord || machine.state.recording || _watch.value != null) return@onMain
+        if (afterBoot && machine.state.carConnected) {
+            machine.state = RecordingStateMachine.State()
+            persist()
+        }
+        // Already known to be connected (a drive ended by standing still, engine on): nothing was missed.
+        if (machine.state.carConnected) return@onMain
+        val addresses = s.vehicles.filter { !it.archived && it.autoStart }.flatMap { v -> v.devices.map { it.address } }
+        if (addresses.isEmpty()) return@onMain
+        CarBluetooth.connected(app, addresses) { found ->
+            if (machine.state.recording || machine.state.carConnected || found.isEmpty()) return@connected
+            val device = found.first()
+            // Android refused this one a moment ago and you were asked: no new try (and notice) every few minutes.
+            if (device.equals(prefs.getString(KEY_REFUSED, null), true) && now() - prefs.getLong(KEY_REFUSED_AT, 0) < REFUSED_QUIET_MS) return@connected
+            log?.add(LogKind.CATCH_UP)
+            carConnected(DriveLog.SOURCE_CHECK, device)
+        }
+    }
+
+    /** "Start recording" on the notice shown when Android refused to start a drive by itself (an app screen is open now). */
+    fun retryRefusedStart() = onMain {
+        if (machine.state.recording) return@onMain
+        notifier.cancelStartRefused()
+        val device = refusedDevice
+        refusedDevice = null
+        if (refusedAuto && device != null) {
+            machine.state = RecordingStateMachine.State()
+            carConnected(DriveLog.SOURCE_RETRY, device)
+            if (machine.state.recording) return@onMain
+        }
+        apply(machine.onManualStart(now()))
+    }
+
     /** The drive being recorded is in [vehicleId] (also the vehicle the next manual start uses). */
     fun setTripVehicle(vehicleId: Long) = onMain {
         currentVehicle = vehicleId
@@ -254,9 +353,19 @@ class RecordingController(
         autoStartPending = !e.manual
         val s = settings.current
         val active = Garage.active(s.vehicles)
-        val vehicleId = pendingVehicle ?: active.firstOrNull { it.id == s.lastVehicleId }?.id ?: active.firstOrNull()?.id ?: Vehicle.FIRST_ID
+        // A device that is connected already says which vehicle; a drive started by hand without one
+        // is "not set" until a device or an adapter answers, or you say: nothing is guessed.
+        val byDevice = machine.state.device?.takeIf { machine.state.carConnected }?.let { Garage.forDevice(s.vehicles, it, s.lastVehicleId)?.id }
+        val vehicleId = pendingVehicle ?: byDevice
+            ?: if (e.manual) Vehicle.UNSET_ID else active.firstOrNull { it.id == s.lastVehicleId }?.id ?: active.firstOrNull()?.id ?: Vehicle.FIRST_ID
         currentVehicle = vehicleId
         currentPassenger = pendingVehicle != null && pendingPassenger
+        val motion = pendingMotion != null
+        motionDrive = motion
+        walkingSince = 0
+        motionCheck = if (motion) MotionCheck(pendingMotionKmh, e.at) else null
+        persistMotion()
+        notifier.cancelStartRefused()
         endWatch()
         still = newStill(vehicleId, e.at)
         stillWarningShown = false
@@ -264,7 +373,48 @@ class RecordingController(
         _live.value = LiveState(e.at, e.manual, vehicleId = vehicleId, passenger = currentPassenger)
         log?.add(LogKind.REC_STARTED, if (e.manual) DriveLog.MANUAL else DriveLog.AUTO)
         locationPrompt.onDriveStart(settings.current.locationPrompts)
-        launchService()
+        if (launchService() && vehicleId == Vehicle.UNSET_ID) detectVehicle()
+    }
+
+    /**
+     * A drive whose vehicle is not known: which vehicle's Bluetooth is connected right now? Exactly
+     * one: the drive is that vehicle's (and its disconnect ends it, as if it had started it). None, or
+     * several that could be meant: it stays not set, and you are asked.
+     */
+    private fun detectVehicle() {
+        val s = settings.current
+        val started = session
+        val addresses = Garage.addresses(s.vehicles)
+        CarBluetooth.connected(app, addresses) { found ->
+            if (session != started || currentVehicle != Vehicle.UNSET_ID) return@connected
+            val vehicles = settings.current.vehicles
+            val v = Garage.forConnected(vehicles, found)
+            val device = v?.let { found.firstOrNull(it::hasDevice) }
+            if (v == null || device == null) {
+                log?.add(LogKind.VEHICLE_UNSET)
+                return@connected
+            }
+            log?.add(LogKind.VEHICLE_FOUND, v.name)
+            carConnected(DriveLog.SOURCE_CHECK, device)
+            if (currentVehicle == Vehicle.UNSET_ID) setTripVehicle(v.id)
+        }
+    }
+
+    private fun persistMotion() {
+        val st = motionCheck?.state
+        prefs.edit {
+            putBoolean("motionPending", st != null)
+            putFloat("motionKmh", pendingMotionKmh)
+            putLong("motionFastMs", st?.fastMs ?: 0).putLong("motionLastFast", st?.lastFastT ?: 0)
+        }
+    }
+
+    private fun restoreMotion(startedAt: Long) {
+        motionCheck = if (motionDrive && prefs.getBoolean("motionPending", false)) {
+            MotionCheck(prefs.getFloat("motionKmh", MotionCheck.fastKmh(null)), startedAt).also {
+                it.state = MotionCheck.State(prefs.getLong("motionFastMs", 0), prefs.getLong("motionLastFast", 0))
+            }
+        } else null
     }
 
     private fun launchService(): Boolean = try {
@@ -279,7 +429,14 @@ class RecordingController(
     /** Called when recording could not begin; nothing has been recorded. */
     fun startFailed(reason: String) = onMain {
         val id = session
-        machine.state = RecordingStateMachine.State(carConnected = machine.state.carConnected, device = machine.state.device.takeIf { machine.state.carConnected })
+        val auto = !machine.state.manual
+        val device = machine.state.device
+        // A start Android refused by itself is not forgotten: the next chance (the device's next
+        // event, the regular check) tries again, and a notice lets you start it with one tap.
+        machine.state = if (auto && !quietStartFailure) RecordingStateMachine.State()
+        else RecordingStateMachine.State(carConnected = machine.state.carConnected, device = machine.state.device.takeIf { machine.state.carConnected })
+        motionCheck = null
+        motionDrive = false
         main.removeCallbacks(timer)
         session = null
         _live.value = null
@@ -289,6 +446,13 @@ class RecordingController(
         locationPrompt.onDriveEnd(enabled = false)
         log?.add(LogKind.START_REFUSED, reason)
         if (!quietStartFailure) reportProblem(reason)
+        if (auto && !quietStartFailure && settings.current.autoRecord) {
+            refusedDevice = device
+            refusedAuto = true
+            prefs.edit { putString(KEY_REFUSED, device).putLong(KEY_REFUSED_AT, now()) }
+            notifier.startRefused()
+            log?.add(LogKind.START_RETRY_ASKED)
+        }
         if (id != null) scope.launch { finalizer.finalizeOrphan(id) }
     }
 
@@ -300,6 +464,12 @@ class RecordingController(
         val id = session ?: return
         val vehicleId = currentVehicle
         val passenger = currentPassenger
+        val motion = motionDrive
+        lastEndedAt = now()
+        motionCheck = null
+        motionDrive = false
+        walkingSince = 0
+        persistMotion()
         session = null
         _live.value = null
         still = null
@@ -312,7 +482,7 @@ class RecordingController(
             try {
                 flushLock.withLock { buffer.flush() }
                 runCatching { beforeFinalize?.invoke(id) }
-                if (discard) finalizer.discard(id) else finalizer.finalize(id, startedAt, max(endAt, startedAt + 1), vehicleId, passenger)
+                if (discard) finalizer.discard(id) else finalizer.finalize(id, startedAt, max(endAt, startedAt + 1), vehicleId, passenger, motion)
             } catch (ex: Exception) {
                 reportProblem(app.getString(R.string.problem_save_failed, ex.message ?: ex.javaClass.simpleName))
             } finally {
@@ -355,6 +525,11 @@ class RecordingController(
         val gap = p.fState >= 0 && p.fSpeed.isNaN()
         _live.value = live.copy(distanceM = distance, hasFix = true, lastFixAt = p.t, last = p, speed = shown, gap = gap)
         still?.onFix(p.t, if (!p.fSpeed.isNaN()) p.fSpeed else p.speed)
+        motionCheck?.let { m ->
+            val before = m.state
+            m.onFix(p.t, if (!p.fSpeed.isNaN()) p.fSpeed else p.speed)
+            if (m.state != before) persistMotion()
+        }
         checkStill()
         if (autoStartPending) {
             autoStartPending = false
@@ -385,7 +560,9 @@ class RecordingController(
 
     private fun newStill(vehicleId: Long, startedAt: Long): StillWatch {
         val v = settings.current.vehicle(vehicleId)
-        return StillWatch(v.kind.movingKmh, v.stillMin * 60_000L, startedAt)
+        // A drive no device started has nothing else to end it: it always ends by standing still.
+        val minutes = if (v.stillMin == 0 && (motionDrive || vehicleId == Vehicle.UNSET_ID)) DEFAULT_STILL_MIN else v.stillMin
+        return StillWatch(v.kind.movingKmh, minutes * 60_000L, startedAt)
     }
 
     private fun persistStill() {
@@ -411,6 +588,30 @@ class RecordingController(
     private fun checkStill() {
         val w = still ?: return
         if (!machine.state.recording) return
+        // A motion drive that never showed real travel: thrown away without a trace.
+        if (motionCheck?.check(now()) == MotionCheck.Result.FAILED) {
+            motionCheck = null
+            persistMotion()
+            log?.add(LogKind.MOTION_DISCARDED)
+            discardNext = true
+            apply(machine.onStill(max(startedAt + 1, now())))
+            discardNext = false
+            return
+        }
+        if (motionCheck?.check(now()) == MotionCheck.Result.CONFIRMED) {
+            motionCheck = null
+            persistMotion()
+            log?.add(LogKind.MOTION_CONFIRMED)
+        }
+        // Walking away from a motion drive, with GPS slow as well: it ended when it came to rest.
+        val slow = w.state.slowSince
+        if (motionDrive && walkingSince != 0L && slow != 0L && walkingSince >= slow - MotionCheck.WALK_END_MS &&
+            now() - slow >= MotionCheck.WALK_END_MS
+        ) {
+            log?.add(LogKind.WALK_ENDED)
+            endStill(StillWatch.Action.End(slow, !w.state.everMoved))
+            return
+        }
         val before = w.state
         when (val a = w.check(now())) {
             StillWatch.Action.Warn -> {
@@ -515,6 +716,7 @@ class RecordingController(
             return
         }
         log?.add(LogKind.RECOVERED)
+        restoreMotion(s.startedAt)
         restoreStill(currentVehicle, s.startedAt)
         if (_live.value == null) _live.value = LiveState(s.startedAt, s.manual, distance, lastFixAt = lastTime ?: 0, vehicleId = currentVehicle, passenger = currentPassenger)
         if (!launchService()) return
@@ -554,6 +756,13 @@ class RecordingController(
         private const val KEY_SESSION = "session"
         private const val KEY_VEHICLE = "vehicleId"
         private const val KEY_PASSENGER = "passenger"
+        private const val KEY_MOTION = "motionDrive"
+        private const val KEY_WALKING = "walkingSince"
+        private const val KEY_LAST_END = "lastEndedAt"
+        private const val DEFAULT_STILL_MIN = 15
+        private const val KEY_REFUSED = "refusedDevice"
+        private const val KEY_REFUSED_AT = "refusedAt"
+        private const val REFUSED_QUIET_MS = 60 * 60_000L
         private const val BATCH_SIZE = 30
         private const val BATCH_MS = 30_000L
         private const val FIX_LOST_MS = 15_000L

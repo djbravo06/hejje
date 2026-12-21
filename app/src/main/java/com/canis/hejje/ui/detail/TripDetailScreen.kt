@@ -1,6 +1,7 @@
 package com.canis.hejje.ui.detail
 
 import com.canis.hejje.ui.components.label
+import com.canis.hejje.ui.components.tripLabel
 import com.canis.hejje.ui.components.VehicleChooser
 import com.canis.hejje.ui.components.VehicleChip
 import com.canis.hejje.data.PlaceRepository
@@ -199,7 +200,7 @@ fun TripDetailScreen(
                     Insights.dayOf(t.startTime, ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy"))
                 } else title,
                 date = Insights.dayOf(t.startTime, ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy")) + "  ·  " + f.time(t.startTime) + " – " + f.time(t.endTime) +
-                    "  ·  " + state.settings.vehicle(t.vehicleId).label(context) + (if (t.passenger) " · " + res.getString(R.string.passenger) else ""),
+                    "  ·  " + state.settings.vehicle(t.vehicleId).tripLabel(context, t.passenger),
                 stats = s, cruising = t.cruising,
                 routes = state.segments.flatMap { PrivacyZones.trim(it.data.route, hidden) },
                 timeline = state.timeline.map { e ->
@@ -227,10 +228,11 @@ fun TripDetailScreen(
                     }
                 },
                 speeds = state.chart.speeds, alts = state.chart.alts,
-                events = if (t.passenger) emptyList() else HardEvents.of(state.segments, state.settings.vehicle(t.vehicleId)).filterNot { PrivacyZones.inside(it.lat, it.lon, hidden) },
+                events = if (t.passenger || state.settings.vehicle(t.vehicleId).unset) emptyList() else HardEvents.of(state.segments, state.settings.vehicle(t.vehicleId)).filterNot { PrivacyZones.inside(it.lat, it.lon, hidden) },
                 obd = if (state.settings.obdEnabled && !t.passenger) state.obd else null,
-                passenger = t.passenger,
+                passenger = t.passenger, unset = state.settings.vehicle(t.vehicleId).unset,
                 baro = t.baro, tags = item?.tags?.map { it.name }.orEmpty(), note = t.note,
+                gapNote = state.startGap?.let { startGapText(res, it, state.startGapM, f) }.orEmpty(),
             )
             val ok = withContext(Dispatchers.IO) {
                 runCatching { context.contentResolver.openOutputStream(uri)!!.use { TripReport.write(context, content, f, it) } }.isSuccess
@@ -265,7 +267,7 @@ fun TripDetailScreen(
                 ) {
                     TripMap(
                         routes = state.routes, modifier = Modifier.fillMaxSize(),
-                        bySpeed = bySpeed, byFuel = byFuel, markers = state.markers, highlight = highlight,
+                        bySpeed = bySpeed, byFuel = byFuel, markers = state.markers, highlight = highlight, dashed = state.startGapLine,
                         animate = true, description = stringResource(R.string.detail_map_description, title), focus = focus,
                     )
                 }
@@ -374,6 +376,17 @@ fun TripDetailScreen(
                         StatTile(stringResource(R.string.stat_cruising), cruisingText(trip.cruising, f), Modifier.weight(1f), small)
                         StatTile(stringResource(R.string.stat_max_speed), f.speed(trip.maxSpeed), Modifier.weight(1f), small)
                     }
+                    // Started by motion: the first part isn't in the figures above, and the page says so.
+                    state.startGap?.let { gap ->
+                        Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.Top) {
+                            Icon(HejjeIcons.Info, null, Modifier.size(18.dp).padding(top = 1.dp), tint = colors.onSurfaceVariant)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                startGapText(gap, state.startGapM, f),
+                                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
                 // The car's figures, only with OBD on and for trips the adapter saw.
                 val obdStats = if (state.settings.obdEnabled && !trip.passenger) state.obd else null
@@ -476,7 +489,7 @@ fun TripDetailScreen(
                     }
                     item(key = "style") {
                         val vehicle = state.settings.vehicle(trip.vehicleId)
-                        val events = remember(state.segments, vehicle) { if (trip.passenger) emptyList() else HardEvents.of(state.segments, vehicle) }
+                        val events = remember(state.segments, vehicle) { if (trip.passenger || vehicle.unset) emptyList() else HardEvents.of(state.segments, vehicle) }
                         StyleSection(
                             stats, f, events, picked,
                             onPick = { e ->
@@ -489,7 +502,7 @@ fun TripDetailScreen(
                                 }
                             },
                             cursorAt = chart.times.getOrNull(selected),
-                            passenger = trip.passenger,
+                            passenger = trip.passenger, unset = vehicle.unset,
                         )
                     }
                     if (obdStats != null) item(key = "obd") { ObdSections(obdStats, f) }
@@ -664,3 +677,18 @@ private fun OverlayButton(icon: ImageVector, description: String, onClick: () ->
         IconButton(onClick = onClick) { Icon(icon, description, tint = MaterialTheme.colorScheme.onSurface) }
     }
 }
+
+/** "First ≈ 0.6 km from where you parked not recorded · not in the figures", or, unknown, that the start wasn't recorded. */
+@Composable
+internal fun startGapText(gap: com.canis.hejje.domain.StartGap, metres: Double?, f: Formatter): String =
+    startGapText(androidx.compose.ui.platform.LocalResources.current, gap, metres, f)
+
+internal fun startGapText(res: android.content.res.Resources, gap: com.canis.hejje.domain.StartGap, metres: Double?, f: Formatter): String =
+    if (metres == null) {
+        res.getString(R.string.detail_gap_unknown)
+    } else {
+        res.getString(
+            if (gap.from == com.canis.hejje.domain.StartGap.HOME) R.string.detail_gap_home else R.string.detail_gap_parked,
+            f.distance(metres),
+        )
+    }

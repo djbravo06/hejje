@@ -12,6 +12,7 @@ import com.canis.hejje.data.toPlace
 import com.canis.hejje.domain.Places
 import com.canis.hejje.domain.Segment
 import com.canis.hejje.domain.SegmentData
+import com.canis.hejje.domain.StartGap
 import com.canis.hejje.obd.ObdRows
 import com.canis.hejje.obd.ObdTrack
 import com.canis.hejje.domain.ProcessorConfig
@@ -49,7 +50,11 @@ class TripFinalizer(
      * @param vehicleId the garage vehicle it was made in (null: the one used last).
      * @param passenger someone else drove: the trip is kept, the parked spot does not move.
      */
-    suspend fun finalize(session: String, start: Long, end: Long, vehicleId: Long? = null, passenger: Boolean = false): Long? = withContext(Dispatchers.Default) {
+    suspend fun finalize(
+        session: String, start: Long, end: Long, vehicleId: Long? = null, passenger: Boolean = false,
+        /** Started by motion: it began after setting off, and what was missed is said so. */
+        motion: Boolean = false,
+    ): Long? = withContext(Dispatchers.Default) {
         val raw = rawDao.points(session).map(RawBuffer::toRaw)
         val s = settings.current
         val vehicle = s.vehicle(vehicleId ?: s.lastVehicleId)
@@ -66,7 +71,7 @@ class TripFinalizer(
             }
             return@withContext null
         }
-        val segment = withObd(processed, session, s, vehicle.id)
+        val segment = withObd(processed, session, s, vehicle.id).let { if (motion) withStartGap(it, s) else it }
         val tripId = trips.addRecording(segment, s.mergeGapMs, s.minTripM, vehicle.id, passenger)
         val distance = segment.data.profile.dist.sum().toDouble().roundToLong().toString()
         when {
@@ -81,18 +86,34 @@ class TripFinalizer(
         rawDao.delete(session) // only after the trip is safely stored
         obd?.delete(session)
         val route = segment.data.route
-        // A passenger did not park anything.
-        if (route.size > 0 && !passenger) {
+        // A passenger did not park anything; nor did an unknown vehicle (until you say which it was).
+        if (route.size > 0 && !passenger && !vehicle.unset) {
             settings.update { it.copy(parkedLat = route.lat.last(), parkedLon = route.lon.last(), parkedAt = end, lastVehicleId = vehicle.id) }
             runCatching { afterParked?.invoke(end) }
         }
         if (tripId != null) {
             autoTag(tripId)
+            if (vehicle.unset && !passenger) trips.trip(tripId)?.let { trip ->
+                val last = s.lastVehicleId
+                val choices = com.canis.hejje.domain.Garage.active(s.vehicles).sortedBy { if (it.id == last) 0 else 1 }
+                com.canis.hejje.notify.Notifier(context).vehicleQuestion(trip, choices)
+            }
             SummaryWorker.schedule(context, tripId, s)
             PlaceWorker.enqueue(context)
         }
         HejjeWidget.refresh(context)
         tripId
+    }
+
+    /** A drive started by motion: where it probably began (the parking spot, Home), or that this is not known. */
+    private suspend fun withStartGap(segment: Segment, s: com.canis.hejje.data.SettingsData): Segment {
+        val r = segment.data.route
+        if (r.size == 0) return segment
+        val homes = zones?.all()?.map { it.toPlace() }.orEmpty().filter { it.icon == "home" }
+        val parked = if (s.parkedLat != null && s.parkedLon != null) s.parkedLat to s.parkedLon else null
+        val gap = StartGap.probable(r.lat[0], r.lon[0], parked, homes) ?: return segment
+        val d = segment.data
+        return Segment(segment.start, segment.end, SegmentData(d.route, d.profile, d.events, d.baro, d.obd, d.lean, gap))
     }
 
     /** The segment with the car's readings from this recording added, when there are any. */
@@ -107,7 +128,7 @@ class TripFinalizer(
         )
             ?: return segment
         val d = segment.data
-        return Segment(segment.start, segment.end, SegmentData(d.route, d.profile, d.events, d.baro, track, d.lean))
+        return Segment(segment.start, segment.end, SegmentData(d.route, d.profile, d.events, d.baro, track, d.lean, d.startGap))
     }
 
     /** Home <-> Work trips become "Commute", and a place's own tag goes on trips that end there. */

@@ -217,7 +217,10 @@ fun SectionScreen(tripId: Long, from: Long, to: Long, onBack: () -> Unit, onTrip
                     }
                 }
             }
-            item(key = "stats") { StatsSections(stats, state.baro, f, passenger = state.trip?.passenger == true) }
+            item(key = "stats") { StatsSections(
+                    stats, state.baro, f, passenger = state.trip?.passenger == true,
+                    unset = state.trip?.vehicleId == com.canis.hejje.domain.Vehicle.UNSET_ID,
+                ) }
             state.obd?.let { obd -> item(key = "obd") { ObdSections(obd, f) } }
         }
     }

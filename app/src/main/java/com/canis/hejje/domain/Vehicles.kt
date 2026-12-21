@@ -76,13 +76,20 @@ data class Vehicle(
     /** Whether an OBD adapter can be used on this vehicle's drives (never on a bicycle). */
     val usesObd: Boolean get() = kind.motorised && obd
 
+    /** A drive whose vehicle nobody knows yet (started by hand or by motion, no device answered). */
+    val unset: Boolean get() = id == UNSET_ID
+
     fun hasDevice(address: String?): Boolean = address != null && devices.any { it.address.equals(address, ignoreCase = true) }
 
     companion object {
         const val FIRST_ID = 1L
+        /** Stored on a trip whose vehicle is not known yet: you are asked, nothing is guessed. */
+        const val UNSET_ID = 0L
         val STILL_CHOICES = intArrayOf(10, 15, 30, 0)
         /** The car every earlier trip was made in, before the garage existed. */
         val DEFAULT = Vehicle(FIRST_ID, "", VehicleKind.CAR)
+        /** Stands in for the unknown vehicle: its figures are worked out like a car's, but the ones that depend on the vehicle are not shown. */
+        val UNSET = Vehicle(UNSET_ID, "", VehicleKind.CAR, obd = false)
     }
 }
 
@@ -109,7 +116,7 @@ object Garage {
 
     /** The vehicle a trip was made in; trips from before the garage, or of a removed vehicle, belong to the first. */
     fun of(list: List<Vehicle>, id: Long?): Vehicle =
-        list.firstOrNull { it.id == id } ?: list.firstOrNull { it.id == Vehicle.FIRST_ID } ?: list.firstOrNull() ?: Vehicle.DEFAULT
+        if (id == Vehicle.UNSET_ID) Vehicle.UNSET else list.firstOrNull { it.id == id } ?: list.firstOrNull { it.id == Vehicle.FIRST_ID } ?: list.firstOrNull() ?: Vehicle.DEFAULT
 
     /** Vehicles to offer in pickers: not archived, plus [keep] (the one already chosen) even if it is. */
     fun active(list: List<Vehicle>, keep: Long? = null): List<Vehicle> = list.filter { !it.archived || it.id == keep }
@@ -122,6 +129,15 @@ object Garage {
         val matches = list.filter { !it.archived && it.hasDevice(address) }
         if (matches.size <= 1) return matches.firstOrNull()
         return matches.firstOrNull { it.id == lastUsed } ?: matches.first()
+    }
+
+    /**
+     * The vehicle the connected Bluetooth devices ([connected]) mean, when they point to exactly one;
+     * null when none does or several could (two cars' devices, a headset shared by two bikes).
+     */
+    fun forConnected(list: List<Vehicle>, connected: Collection<String>): Vehicle? {
+        val matches = list.filter { v -> !v.archived && connected.any { v.hasDevice(it) } }
+        return matches.singleOrNull()
     }
 
     /** Every Bluetooth address any vehicle listens for. */

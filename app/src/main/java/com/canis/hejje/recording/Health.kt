@@ -12,7 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import com.canis.hejje.data.SettingsData
 
-enum class HealthId { LOCATION, BACKGROUND_LOCATION, LOCATION_ON, NOTIFICATIONS, BLUETOOTH_PERMISSION, BLUETOOTH_ON, CAR, LINK, BATTERY, AUTO_RECORD }
+enum class HealthId { LOCATION, BACKGROUND_LOCATION, LOCATION_ON, NOTIFICATIONS, BLUETOOTH_PERMISSION, BLUETOOTH_ON, CAR, LINK, BATTERY, AUTO_RECORD, MOTION, MAKER }
 
 /** [required] items block automatic recording; the others only make it more dependable or pleasant. */
 data class HealthItem(val id: HealthId, val ok: Boolean, val required: Boolean = true)
@@ -49,6 +49,9 @@ object Health {
         }
         items += HealthItem(HealthId.AUTO_RECORD, s.autoRecord)
         items += HealthItem(HealthId.NOTIFICATIONS, notificationsOn(context), required = false)
+        if (s.motionStart) items += HealthItem(HealthId.MOTION, MotionDetection.hasPermission(context), required = false)
+        // Cannot be read: offered on phones whose maker is known to stop background apps.
+        if (PhoneMaker.restricts()) items += HealthItem(HealthId.MAKER, false, required = false)
         return items
     }
 }

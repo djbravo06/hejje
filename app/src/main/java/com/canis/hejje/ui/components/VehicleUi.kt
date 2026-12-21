@@ -46,11 +46,32 @@ private val VehicleKind.defaultNameRes: Int
         VehicleKind.BICYCLE -> R.string.vehicle_my_bicycle
     }
 
-/** The vehicle's name, or "My car" / "My motorbike" … until it has one. */
+/** The vehicle's name, or "My car" / "My motorbike" … until it has one; "Vehicle not set" for a trip nobody has said yet. */
 @Composable
-fun Vehicle.label(): String = name.ifBlank { stringResource(kind.defaultNameRes) }
+fun Vehicle.label(): String = if (unset) stringResource(R.string.vehicle_not_set) else name.ifBlank { stringResource(kind.defaultNameRes) }
 
-fun Vehicle.label(context: Context): String = name.ifBlank { context.getString(kind.defaultNameRes) }
+fun Vehicle.label(context: Context): String = if (unset) context.getString(R.string.vehicle_not_set) else name.ifBlank { context.getString(kind.defaultNameRes) }
+
+/** "Swift", "Swift · Passenger", or just "Passenger" when the vehicle was never said. */
+@Composable
+fun Vehicle.tripLabel(passenger: Boolean): String = when {
+    passenger && unset -> stringResource(R.string.passenger)
+    passenger -> stringResource(R.string.vehicle_of, label(), stringResource(R.string.passenger))
+    else -> label()
+}
+
+fun Vehicle.tripLabel(context: Context, passenger: Boolean): String = when {
+    passenger && unset -> context.getString(R.string.passenger)
+    passenger -> context.getString(R.string.vehicle_of, label(context), context.getString(R.string.passenger))
+    else -> label(context)
+}
+
+/** The icon for a trip's vehicle: the passenger's, a question mark while not set, else the vehicle's. */
+fun Vehicle.tripIcon(passenger: Boolean): ImageVector = when {
+    passenger -> HejjeIcons.Passenger
+    unset -> HejjeIcons.Unknown
+    else -> kind.icon
+}
 
 /** The garage, for screens that show a trip's vehicle. */
 val LocalGarage = androidx.compose.runtime.staticCompositionLocalOf { listOf(Vehicle.DEFAULT) }
@@ -59,8 +80,7 @@ val LocalGarage = androidx.compose.runtime.staticCompositionLocalOf { listOf(Veh
 @Composable
 fun TripVehicleIcon(vehicleId: Long?, passenger: Boolean, modifier: Modifier = Modifier, size: Dp = 16.dp) {
     val v = com.canis.hejje.domain.Garage.of(LocalGarage.current, vehicleId)
-    val name = if (passenger) stringResource(R.string.vehicle_of, v.label(), stringResource(R.string.passenger)) else v.label()
-    Icon(if (passenger) HejjeIcons.Passenger else v.kind.icon, name, modifier.size(size), tint = LocalPalette.current.accent)
+    Icon(v.tripIcon(passenger), v.tripLabel(passenger), modifier.size(size), tint = LocalPalette.current.accent)
 }
 
 /** The vehicle's orange icon (or the passenger's). */

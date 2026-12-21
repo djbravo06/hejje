@@ -49,6 +49,8 @@ class SummaryWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         // scheduled afresh for the longer trip (same trip, same job); otherwise this one follows.
         if (delayed && c.controller.isRecording) return Result.retry()
         val trip = c.trips.trip(inputData.getLong(KEY_TRIP, -1)) ?: return Result.success()
+        // Still asking which vehicle it was: that question already shows the trip.
+        if (trip.vehicleId == com.canis.hejje.domain.Vehicle.UNSET_ID && !trip.passenger) return Result.success()
         c.notifier.summary(trip)
         return Result.success()
     }
@@ -95,9 +97,27 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 }
 
+/**
+ * Every 15 minutes: a vehicle's device connected without Android telling us (the app was asleep or
+ * killed) starts its drive, and the motion detection is set up again (Play services can drop it).
+ */
+class CheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val c = applicationContext.container
+        runCatching { com.canis.hejje.recording.MotionDetection.sync(applicationContext, c.settings.current) }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { c.controller.catchUp() }
+        // The Bluetooth check calls back within a few seconds.
+        kotlinx.coroutines.delay(5_000)
+        return Result.success()
+    }
+}
+
 object Work {
     fun schedule(context: Context, backupEvery: Int = com.canis.hejje.data.BackupEvery.WEEKLY) {
         val wm = WorkManager.getInstance(context)
+        wm.enqueueUniquePeriodicWork(
+            CHECK, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<CheckWorker>(15, TimeUnit.MINUTES).build(),
+        )
         // Updates come from the Play Store: stop the check that earlier (GitHub) versions scheduled.
         wm.cancelUniqueWork("update-check")
         scheduleBackup(context, backupEvery, ExistingPeriodicWorkPolicy.KEEP)
@@ -124,4 +144,5 @@ object Work {
     }
 
     private const val BACKUP = "auto-backup"
+    private const val CHECK = "check"
 }

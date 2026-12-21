@@ -1,6 +1,8 @@
 package com.canis.hejje.ui.trips
 
 import com.canis.hejje.ui.components.label
+import com.canis.hejje.ui.components.tripIcon
+import com.canis.hejje.ui.components.tripLabel
 import com.canis.hejje.ui.components.icon
 import com.canis.hejje.domain.Vehicle
 import com.canis.hejje.domain.Garage
@@ -203,7 +205,7 @@ internal fun DriveCard(
             PulsingDot(size = 7.dp)
             // "Recording · Pulsar": tap to change the vehicle, or to say you're a passenger.
             val head = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            val name = if (live.passenger) stringResource(R.string.vehicle_of, vehicle.label(), stringResource(R.string.passenger)) else vehicle.label()
+            val name = if (vehicle.unset && !live.passenger) stringResource(R.string.vehicle_choose_short) else vehicle.tripLabel(live.passenger)
             Row(
                 Modifier.weight(1f).padding(start = 2.dp, end = 8.dp).clip(RoundedCornerShape(8.dp))
                     .clickable(onClickLabel = stringResource(R.string.vehicle_choose), onClick = onVehicle)
@@ -212,7 +214,7 @@ internal fun DriveCard(
             ) {
                 Text(stringResource(if (live.hasFix) R.string.drive_recording else R.string.notif_waiting_gps), style = head, color = Drive.text, maxLines = 1)
                 Text("  ·  ", style = head, color = Drive.muted, maxLines = 1)
-                Icon(if (live.passenger) HejjeIcons.Passenger else vehicle.kind.icon, null, Modifier.size(16.dp), tint = Drive.accent)
+                Icon(vehicle.tripIcon(live.passenger), null, Modifier.size(16.dp), tint = Drive.accent)
                 Spacer(Modifier.width(5.dp))
                 Text(name, Modifier.weight(1f, fill = false), style = head, color = Drive.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

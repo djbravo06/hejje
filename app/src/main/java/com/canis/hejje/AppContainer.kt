@@ -18,6 +18,9 @@ import com.canis.hejje.work.Work
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 import java.io.File
@@ -71,6 +74,32 @@ class AppContainer(val app: Application) {
         runCatching { trips.recomputeAll() }.onSuccess {
             prefs.edit { putInt(KEY_STATS_VERSION, STATS_VERSION) }
             com.canis.hejje.widget.HejjeWidget.refresh(app)
+        }
+    }
+
+    /**
+     * Says which vehicle a trip was in, or that you were a passenger; its stats are worked out
+     * again. A trip that had no vehicle and is the latest one is where that vehicle is parked now.
+     */
+    suspend fun assignVehicle(tripId: Long, vehicleId: Long, passenger: Boolean): com.canis.hejje.data.Undo? {
+        val before = trips.trip(tripId) ?: return null
+        val undo = trips.setVehicle(tripId, vehicleId, passenger)
+        notifier.cancelVehicleQuestion(tripId)
+        if (before.vehicleId == com.canis.hejje.domain.Vehicle.UNSET_ID && !passenger && vehicleId != com.canis.hejje.domain.Vehicle.UNSET_ID &&
+            trips.latest()?.id == tripId
+        ) {
+            settings.update { it.copy(parkedLat = before.endLat, parkedLon = before.endLon, parkedAt = before.endTime, lastVehicleId = vehicleId) }
+        }
+        com.canis.hejje.widget.HejjeWidget.refresh(app)
+        return undo
+    }
+
+    /** Keeps "Start by motion" (activity detection, the parking-spot circle) in step with the settings. */
+    fun followMotion() {
+        scope.launch {
+            settings.data.map { Triple(it.motionStart, it.parkedLat, it.parkedLon) }.distinctUntilChanged().collect {
+                com.canis.hejje.recording.MotionDetection.sync(app, settings.current)
+            }
         }
     }
 

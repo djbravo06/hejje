@@ -21,6 +21,7 @@ import com.canis.hejje.food.FoodReceiver
 import com.canis.hejje.recording.ControlReceiver
 import com.canis.hejje.domain.StillWatch
 import com.canis.hejje.ui.formatter
+import com.canis.hejje.ui.components.label
 
 class Notifier(private val context: Context) {
     private val manager = NotificationManagerCompat.from(context)
@@ -50,6 +51,12 @@ class Notifier(private val context: Context) {
         )
         nm.createNotificationChannel(
             NotificationChannel(CH_BACKUP, context.getString(R.string.channel_backup), NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_VEHICLE, context.getString(R.string.channel_vehicle), NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_START, context.getString(R.string.channel_start), NotificationManager.IMPORTANCE_HIGH),
         )
         nm.createNotificationChannel(
             NotificationChannel(CH_FOOD_FEEDBACK, context.getString(R.string.channel_food_feedback), NotificationManager.IMPORTANCE_DEFAULT),
@@ -176,6 +183,64 @@ class Notifier(private val context: Context) {
             .build()
         notify(ID_SUMMARY, n)
     }
+
+    /**
+     * A trip saved without a vehicle (started by hand or by motion, no device answered): which was
+     * it? One tap on [choices] (at most two vehicles, the passenger when there is only one); the
+     * trip page for anything else. Nothing that depends on the vehicle is shown until then.
+     */
+    fun vehicleQuestion(trip: TripEntity, choices: List<com.canis.hejje.domain.Vehicle>, f: Formatter = context.formatter()) {
+        if (!canPost()) return
+        fun answer(vehicleId: Long, passenger: Boolean, code: Int) = PendingIntent.getBroadcast(
+            context, ID_VEHICLE + trip.id.toInt() * 4 + code,
+            Intent(context, ControlReceiver::class.java).setAction(ControlReceiver.ACTION_SET_VEHICLE)
+                .putExtra(ControlReceiver.EXTRA_TRIP, trip.id).putExtra(ControlReceiver.EXTRA_VEHICLE, vehicleId)
+                .putExtra(ControlReceiver.EXTRA_PASSENGER, passenger),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val page = open({ putExtra(EXTRA_TRIP_ID, trip.id) }, requestCode = ID_VEHICLE + trip.id.toInt() * 4 + 3)
+        val b = NotificationCompat.Builder(context, CH_VEHICLE)
+            .setSmallIcon(R.drawable.ic_stat_hejje)
+            .setColor(ContextCompat.getColor(context, R.color.accent))
+            .setContentTitle(context.getString(R.string.notif_vehicle_title))
+            .setContentText(context.getString(R.string.notif_vehicle_text, f.distance(trip.distanceM), f.duration(trip.totalMs), f.time(trip.startTime)))
+            .setContentIntent(page)
+            .setAutoCancel(true)
+        val picks = choices.take(2)
+        picks.forEachIndexed { i, v -> b.addAction(0, v.label(context), answer(v.id, false, i)) }
+        if (picks.size < 2) b.addAction(0, context.getString(R.string.passenger), answer(com.canis.hejje.domain.Vehicle.UNSET_ID, true, 2))
+        b.addAction(0, context.getString(R.string.notif_vehicle_other), page)
+        notify(ID_VEHICLE + trip.id.toInt(), b.build())
+    }
+
+    fun cancelVehicleQuestion(tripId: Long) = manager.cancel(ID_VEHICLE + tripId.toInt())
+
+    /**
+     * Android did not let a drive start by itself (no "Allow all the time", battery limits, a
+     * phone maker's restrictions). One tap starts it, from an app screen, where it is allowed.
+     */
+    fun startRefused() {
+        if (!canPost()) return
+        val intent = Intent(context, com.canis.hejje.widget.WidgetStartActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(com.canis.hejje.widget.WidgetStartActivity.EXTRA_RETRY, true)
+        val tap = PendingIntent.getActivity(context, 8, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        notify(
+            ID_START,
+            NotificationCompat.Builder(context, CH_START)
+                .setSmallIcon(R.drawable.ic_stat_hejje)
+                .setColor(ContextCompat.getColor(context, R.color.accent))
+                .setContentTitle(context.getString(R.string.notif_start_refused_title))
+                .setContentText(context.getString(R.string.notif_start_refused_text))
+                .setContentIntent(tap)
+                .addAction(0, context.getString(R.string.notif_start_refused_action), tap)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    fun cancelStartRefused() = manager.cancel(ID_START)
 
     /** A replay video being made: progress, or paused while the app is in the background. */
     fun replayProgress(percent: Int, paused: Boolean, tripId: Long) {
@@ -367,6 +432,10 @@ class Notifier(private val context: Context) {
         const val ID_REPLAY = 7
         const val ID_BACKUP = 9
         const val ID_SYNC = 10
+        const val ID_START = 11
+        private const val ID_VEHICLE = 2_000_000
+        const val CH_VEHICLE = "vehicle"
+        const val CH_START = "start"
         const val CH_BACKUP = "backup"
         const val CH_REPLAY = "replay"
         const val EXTRA_OPEN_REPLAY = "open_replay"

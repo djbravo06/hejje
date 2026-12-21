@@ -165,6 +165,8 @@ fun TripMap(
     onCenterChanged: ((Double, Double) -> Unit)? = null,
     /** Fly the camera to these points (one point: close up), e.g. a stop tapped in the timeline. */
     focus: List<Pair<Double, Double>>? = null,
+    /** Straight dashed lines for what was not recorded (from the probable start to the first GPS position). */
+    dashed: List<MapRoute> = emptyList(),
 ) {
     val palette = LocalPalette.current
     val context = LocalContext.current
@@ -270,9 +272,9 @@ fun TripMap(
         }
     }
 
-    LaunchedEffect(style, routes, markers, circles) {
+    LaunchedEffect(style, routes, markers, circles, dashed) {
         val s = style ?: return@LaunchedEffect
-        runCatching { MapLayers.sync(s, routes, markers, circles, palette, bySpeed, progress.value, flags, byFuel) }
+        runCatching { MapLayers.sync(s, routes, markers, circles, palette, bySpeed, progress.value, flags, byFuel, dashed) }
         if (progress.value < 1f && routes.isNotEmpty()) {
             progress.animateTo(1f, tween(1100, easing = FastOutSlowInEasing)) {
                 runCatching { MapLayers.gradients(s, routes, palette, bySpeed, value, byFuel) }
@@ -329,7 +331,7 @@ private object MapLayers {
 
     fun sync(
         style: Style, routes: List<MapRoute>, markers: List<MapMarker>, circles: List<MapCircle>, palette: Palette, bySpeed: Boolean, progress: Float,
-        flags: Pair<Bitmap, Bitmap>, byFuel: Boolean = false,
+        flags: Pair<Bitmap, Bitmap>, byFuel: Boolean = false, dashed: List<MapRoute> = emptyList(),
     ) {
         // Zones (under the route).
         source(style, "zones", circleJson(circles))
@@ -352,6 +354,16 @@ private object MapLayers {
             }
         }
         gradients(style, routes, palette, bySpeed, progress, byFuel)
+        // Not recorded: dashed and muted, so it never passes for a measured route.
+        source(style, "dashed", dashed.joinToString(",", """{"type":"FeatureCollection","features":[""", "]}") { lineJson(it) })
+        if (style.getLayer("dashed") == null) {
+            style.addLayer(
+                LineLayer("dashed", "dashed").withProperties(
+                    PropertyFactory.lineWidth(3f), PropertyFactory.lineColor(palette.accent.copy(alpha = 0.7f).toArgb()),
+                    PropertyFactory.lineDasharray(arrayOf(1.2f, 1.6f)), PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
+                ),
+            )
+        }
         // Markers and the highlighted point sit above the route.
         source(style, "markers", pointsJson(markers.map { Triple(it.lat, it.lon, it.kind) }))
         source(style, "highlight", pointsJson(emptyList()))

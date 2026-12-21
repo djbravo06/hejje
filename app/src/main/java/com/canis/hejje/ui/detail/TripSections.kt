@@ -132,11 +132,16 @@ internal fun ElevationSection(s: TripStats, baro: Boolean, f: Formatter, chart: 
 internal fun StyleSection(
     s: TripStats, f: Formatter, events: List<HardEvent>,
     picked: HardEvent? = null, onPick: (HardEvent?) -> Unit = {}, cursorAt: Long? = null, passenger: Boolean = false,
+    unset: Boolean = false,
 ) {
-    if (passenger) {
-        // Someone else drove: nothing here would describe you.
+    if (passenger || unset) {
+        // Someone else drove: nothing here would describe you. Or the vehicle is not said yet, and
+        // what counts as hard braking depends on it.
         InfoTitle(stringResource(R.string.detail_style), null)
-        Text(stringResource(R.string.detail_passenger), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            stringResource(if (passenger) R.string.detail_passenger else R.string.detail_style_unset),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         return
     }
     val kind = s.kind
@@ -247,12 +252,12 @@ internal fun cruisingText(mps: Float?, f: Formatter): String =
 
 /** A part of a trip: the same sections as a whole trip, in the same order, without the charts. */
 @Composable
-internal fun StatsSections(s: TripStats, baro: Boolean, f: Formatter, passenger: Boolean = false) {
+internal fun StatsSections(s: TripStats, baro: Boolean, f: Formatter, passenger: Boolean = false, unset: Boolean = false) {
     Column {
         TimeSection(s, f)
         SpeedSection(s, f)
         ElevationSection(s, baro, f)
-        StyleSection(s, f, emptyList(), passenger = passenger)
+        StyleSection(s, f, emptyList(), passenger = passenger, unset = unset)
         RouteSection(s.shape, f)
     }
 }

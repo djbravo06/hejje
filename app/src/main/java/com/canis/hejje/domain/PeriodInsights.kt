@@ -99,7 +99,11 @@ object Periods {
             bandsMs = bands,
             bandsKind = bandsKind,
             cruising = cruising(trips),
-            hardPer100Km = if (km < 10) Float.NaN else (trips.sumOf { it.hardEvents } / km * 100).toFloat(),
+            // Hard braking depends on the vehicle: trips whose vehicle is not set yet are left out.
+            hardPer100Km = trips.filter { it.vehicleId != Vehicle.UNSET_ID }.let { known ->
+                val knownKm = known.sumOf { it.distanceM } / 1000
+                if (knownKm < 10) Float.NaN else (known.sumOf { it.hardEvents } / knownKm * 100).toFloat()
+            },
             places = groups { listOfNotNull(it.endPlace?.takeIf(String::isNotBlank)) }.take(5),
             tags = groups { it.tags },
             circuity = if (circuities.isEmpty()) null else circuities[circuities.size / 2],

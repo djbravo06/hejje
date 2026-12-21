@@ -214,15 +214,18 @@ private fun FilterRow(filters: Filters, tags: List<String>, vm: SearchViewModel,
         if (garage.size > 1) {
             val names = garage.map { it.label() }
             val passengerName = stringResource(R.string.passenger)
+            val unsetName = stringResource(R.string.vehicle_not_set)
             val label = when {
                 filters.passenger -> passengerName
+                filters.vehicle == com.canis.hejje.domain.Vehicle.UNSET_ID -> unsetName
                 filters.vehicle != null -> garage.firstOrNull { it.id == filters.vehicle }?.label() ?: names.first()
                 else -> stringResource(R.string.filter_any_vehicle)
             }
-            MenuChip(label, filters.vehicle != null || filters.passenger, listOf(stringResource(R.string.filter_any_vehicle)) + names + passengerName) { i ->
+            MenuChip(label, filters.vehicle != null || filters.passenger, listOf(stringResource(R.string.filter_any_vehicle)) + names + passengerName + unsetName) { i ->
                 when (i) {
                     0 -> vm.setVehicle(null, false)
                     garage.size + 1 -> vm.setVehicle(null, true)
+                    garage.size + 2 -> vm.setVehicle(com.canis.hejje.domain.Vehicle.UNSET_ID, false)
                     else -> vm.setVehicle(garage[i - 1].id, false)
                 }
             }

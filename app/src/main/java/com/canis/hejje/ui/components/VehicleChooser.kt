@@ -43,11 +43,12 @@ import com.canis.hejje.ui.theme.LocalPalette
 /** The trip's vehicle as a chip: its orange icon and name, "· Passenger" when you didn't drive. Tap to change. */
 @Composable
 fun VehicleChip(vehicle: Vehicle, passenger: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, onDark: Boolean = false) {
-    val text = if (passenger) stringResource(R.string.vehicle_of, vehicle.label(), stringResource(R.string.passenger)) else vehicle.label()
+    // Not said yet: the chip asks for it.
+    val text = if (vehicle.unset && !passenger) stringResource(R.string.vehicle_choose_short) else vehicle.tripLabel(passenger)
     AssistChip(
         onClick = onClick,
         label = { Text(text) },
-        leadingIcon = { VehicleIcon(vehicle.kind, passenger = passenger, size = 18.dp) },
+        leadingIcon = { Icon(vehicle.tripIcon(passenger), null, Modifier.size(18.dp), tint = LocalPalette.current.accent) },
         modifier = modifier.heightIn(min = 48.dp),
         colors = if (onDark) AssistChipDefaults.assistChipColors(labelColor = Color.White) else AssistChipDefaults.assistChipColors(),
         border = if (onDark) AssistChipDefaults.assistChipBorder(true, borderColor = Color.White.copy(alpha = 0.35f)) else AssistChipDefaults.assistChipBorder(true),
@@ -99,7 +100,12 @@ fun VehicleChooser(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onDone(id, asPassenger) }) { Text(stringResource(R.string.action_done), color = palette.accentText) } },
+        // A vehicle, or "passenger" (a cab, a bus): not set and not a passenger answers nothing.
+        confirmButton = {
+            TextButton(onClick = { onDone(id, asPassenger) }, enabled = id != Vehicle.UNSET_ID || asPassenger) {
+                Text(stringResource(R.string.action_done), color = if (id != Vehicle.UNSET_ID || asPassenger) palette.accentText else Color.Unspecified)
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
     )
 }

@@ -104,6 +104,12 @@ object HejjeIcons {
         moveTo(12f, 4f); lineTo(21f, 19.5f); horizontalLineTo(3f); close(); moveTo(12f, 10f); verticalLineTo(14f)
     }
     val Ok = icon("Ok") { circle(12f, 12f, 8.5f); moveTo(8.2f, 12.3f); lineTo(11f, 15f); lineTo(16f, 9.3f) }
+    /** A vehicle nobody has said yet. */
+    val Unknown = icon("Unknown", { circle(12f, 16.6f, 0.5f) }) {
+        circle(12f, 12f, 8.5f)
+        moveTo(9.7f, 9.6f); curveTo(9.9f, 8.2f, 11f, 7.4f, 12.2f, 7.5f); curveTo(13.6f, 7.6f, 14.5f, 8.6f, 14.3f, 9.9f)
+        curveTo(14.1f, 11.2f, 12.1f, 11.6f, 12f, 13.5f)
+    }
     val Info = icon("Info", { circle(12f, 8f, 0.5f) }) { circle(12f, 12f, 8.5f); moveTo(12f, 11.5f); verticalLineTo(16f) }
     val Stop = icon("Stop") { moveTo(7f, 7f); horizontalLineTo(17f); verticalLineTo(17f); horizontalLineTo(7f); close() }
     val Record = icon("Record", { circle(12f, 12f, 3.2f) }) { circle(12f, 12f, 8.5f) }

@@ -124,7 +124,9 @@ class TripRepository(
         val last = dao.latest()
         // Only the same vehicle (and the same driver) continues a trip: a car drive and a bike
         // ride half an hour later are two trips.
-        val sameRide = last != null && vehicleOf(last.vehicleId).id == vehicleOf(vehicleId).id && last.passenger == passenger
+        // A trip whose vehicle is not known yet never joins one: they may well be two vehicles.
+        val sameRide = last != null && vehicleOf(last.vehicleId).id == vehicleOf(vehicleId).id && last.passenger == passenger &&
+            !vehicleOf(vehicleId).unset
         if (last != null && sameRide && TripEditor.continuesTrip(last.endTime, segment.start, mergeGapMs)) {
             return save(last, last.uuid, segments(last.id) + segment)
         }

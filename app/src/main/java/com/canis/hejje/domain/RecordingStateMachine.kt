@@ -13,6 +13,8 @@ package com.canis.hejje.domain
  * - With several vehicles, the device that started (or joined) the drive is its device: another
  *   vehicle's device connecting or disconnecting meanwhile changes nothing.
  * - A vehicle can be set not to end on disconnect; it then ends by hand or by standing still.
+ * - Movement detected without any device ([onMotionStart]) starts a drive like a manual one, but
+ *   not marked manual: it ends by standing still (or by hand).
  */
 class RecordingStateMachine(var state: State = State(), private val graceMs: Long = DEFAULT_GRACE_MS) {
 
@@ -97,6 +99,18 @@ class RecordingStateMachine(var state: State = State(), private val graceMs: Lon
         if (s.recording) return emptyList()
         state = State(recording = true, startedAt = now, manual = true, carConnected = s.carConnected, device = s.device.takeIf { s.carConnected })
         return listOf(Effect.Start(now, manual = true))
+    }
+
+    /**
+     * Movement was detected (Android's activity detection, or leaving the parking spot): a drive
+     * starts that is not tied to a device, and ends by standing still or by hand. A device that is
+     * already connected is kept, as for a manual start.
+     */
+    fun onMotionStart(now: Long): List<Effect> {
+        val s = state
+        if (s.recording) return emptyList()
+        state = State(recording = true, startedAt = now, manual = false, carConnected = s.carConnected, device = s.device.takeIf { s.carConnected })
+        return listOf(Effect.Start(now, manual = false))
     }
 
     fun onManualStop(now: Long): List<Effect> {

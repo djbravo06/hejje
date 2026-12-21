@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- "Start by motion" (off unless turned on): Android's activity detection, Android 10 and newer. -->
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <!-- The same, before Android 10 (granted with the app). -->
+    <uses-permission android:name="com.google.android.gms.permission.ACTIVITY_RECOGNITION" android:maxSdkVersion="28" />
 
     <!-- Bluetooth: knowing when the phone connects to the car -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
@@ -141,6 +145,7 @@
             android:theme="@style/Theme.Hejje.Transparent" />
 
         <receiver android:name=".recording.ControlReceiver" android:exported="false" />
+        <receiver android:name=".recording.MotionReceiver" android:exported="false" />
         <receiver android:name=".food.FoodReceiver" android:exported="false" />
 
         <receiver

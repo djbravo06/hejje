@@ -107,6 +107,14 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
         }
     }
 
+    // "Start by motion" needs Android's Physical activity permission (Android 10+).
+    var motionDenied by rememberSaveable { mutableStateOf(false) }
+    val activityPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        motionDenied = !granted
+        if (granted) scope.launch { container.settings.update { it.copy(motionStart = true) } }
+    }
+    val motionAvailable = remember { com.canis.hejje.recording.MotionDetection.available(context) }
+
     // Six groups on the first page, each opening its own page: fewer choices at a time (Hick's law).
     var group by rememberSaveable { mutableIntStateOf(-1) }
     BackHandler(group >= 0) { group = -1 }
@@ -132,6 +140,20 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
             }
             if (group == 0) item {
                 SwitchRow(stringResource(R.string.settings_auto_record), stringResource(R.string.settings_auto_record_summary), s.autoRecord) { v -> set { it.copy(autoRecord = v) } }
+                if (motionAvailable) {
+                    SwitchRow(
+                        stringResource(R.string.settings_motion),
+                        stringResource(if (motionDenied && !s.motionStart) R.string.settings_motion_denied else R.string.settings_motion_summary),
+                        s.motionStart,
+                    ) { v ->
+                        when {
+                            !v -> set { it.copy(motionStart = false) }
+                            com.canis.hejje.recording.MotionDetection.hasPermission(context) -> set { it.copy(motionStart = true) }
+                            android.os.Build.VERSION.SDK_INT >= 29 -> activityPermission.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
+                            else -> set { it.copy(motionStart = true) }
+                        }
+                    }
+                }
                 SwitchRow(stringResource(R.string.settings_location_prompts), stringResource(R.string.settings_location_prompts_summary), s.locationPrompts) { v -> set { it.copy(locationPrompts = v) } }
                 SettingRow(stringResource(R.string.settings_merge_gap), mergeGapLabel(s.mergeGapMin)) { picker = Picker.MERGE_GAP }
                 SettingRow(

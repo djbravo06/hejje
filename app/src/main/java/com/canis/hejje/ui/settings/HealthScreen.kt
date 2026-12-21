@@ -135,6 +135,8 @@ fun rememberFixer(onCar: () -> Unit, onDone: () -> Unit = {}): (HealthId) -> Uni
             HealthId.CAR, HealthId.LINK -> onCar()
             // Android's list of apps (no special permission needed): the user picks Hejje there.
             HealthId.BATTERY -> open(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            HealthId.MOTION -> open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)))
+            HealthId.MAKER -> com.canis.hejje.recording.PhoneMaker.open(context)
             HealthId.AUTO_RECORD -> scope.launch {
                 container.settings.update { it.copy(autoRecord = true) }
                 onDone()
@@ -156,6 +158,8 @@ private fun text(id: HealthId) = when (id) {
     HealthId.LINK -> HealthText(R.string.health_link, R.string.health_link_ok, R.string.health_link_bad)
     HealthId.BATTERY -> HealthText(R.string.health_battery, R.string.health_battery_ok, R.string.health_battery_bad)
     HealthId.AUTO_RECORD -> HealthText(R.string.health_auto, R.string.health_auto_ok, R.string.health_auto_bad)
+    HealthId.MOTION -> HealthText(R.string.health_motion, R.string.health_motion_ok, R.string.health_motion_bad)
+    HealthId.MAKER -> HealthText(R.string.health_maker, R.string.health_maker_bad, R.string.health_maker_bad)
 }
 
 @Composable
@@ -201,7 +205,9 @@ fun HealthScreen(onBack: () -> Unit, onCar: () -> Unit, onTrip: (Long) -> Unit =
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (!item.ok) TextButton(onClick = { fix(item.id) }) { Text(stringResource(R.string.action_fix), color = LocalPalette.current.accentText) }
+                    if (!item.ok) TextButton(onClick = { fix(item.id) }) {
+                        Text(stringResource(if (item.id == HealthId.MAKER) R.string.action_open else R.string.action_fix), color = LocalPalette.current.accentText)
+                    }
                 }
             }
             item {
@@ -286,6 +292,8 @@ fun describeLog(context: Context, e: LogEntity, f: Formatter): String {
             when (e.detail) {
                 DriveLog.SOURCE_COMPANION -> R.string.log_car_connected_companion
                 DriveLog.SOURCE_BLUETOOTH -> R.string.log_car_connected_bluetooth
+                DriveLog.SOURCE_CHECK -> R.string.log_car_connected_check
+                DriveLog.SOURCE_RETRY -> R.string.log_car_connected_retry
                 else -> R.string.log_car_connected
             },
         )
@@ -310,6 +318,23 @@ fun describeLog(context: Context, e: LogEntity, f: Formatter): String {
         LogKind.STILL_ENDED -> context.getString(R.string.log_still_ended)
         LogKind.NEVER_MOVED -> context.getString(R.string.log_never_moved)
         LogKind.MOVED_AGAIN -> context.getString(R.string.log_moved_again)
+        LogKind.VEHICLE_FOUND -> if (e.detail.isBlank()) context.getString(R.string.log_vehicle_found_unnamed) else context.getString(R.string.log_vehicle_found, e.detail)
+        LogKind.VEHICLE_UNSET -> context.getString(R.string.log_vehicle_unset)
+        LogKind.MOTION_DETECTED -> context.getString(
+            R.string.log_motion_detected,
+            context.getString(
+                when (e.detail) {
+                    DriveLog.MOTION_BICYCLE -> R.string.log_motion_bicycle
+                    DriveLog.MOTION_PARKING -> R.string.log_motion_parking
+                    else -> R.string.log_motion_vehicle
+                },
+            ),
+        )
+        LogKind.MOTION_CONFIRMED -> context.getString(R.string.log_motion_confirmed)
+        LogKind.MOTION_DISCARDED -> context.getString(R.string.log_motion_discarded)
+        LogKind.WALK_ENDED -> context.getString(R.string.log_walk_ended)
+        LogKind.CATCH_UP -> context.getString(R.string.log_catch_up)
+        LogKind.START_RETRY_ASKED -> context.getString(R.string.log_start_retry_asked)
         null -> e.kind
     }
 }

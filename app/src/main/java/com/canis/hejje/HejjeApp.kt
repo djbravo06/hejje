@@ -14,6 +14,9 @@ class HejjeApp : Application() {
         container.notifier.createChannels()
         // If the app was killed or the phone rebooted mid-drive, pick the recording up again.
         container.controller.recover()
+        // A vehicle's device that connected while the app was not running.
+        container.controller.catchUp()
+        container.followMotion()
         container.scope.launch { container.log.prune() }
         container.scope.launch { container.upgradeStats() }
         container.scheduleWork()

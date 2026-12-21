@@ -105,6 +105,8 @@ class SegmentData(
     val obd: com.canis.hejje.obd.ObdTrack? = null,
     /** Approximate lean in the harder turns, degrees, from GPS ([LeanAngle]); null when not enough turning. */
     val lean: Float? = null,
+    /** Recording began after the drive set off (started by motion): what was not recorded. Null: it began at the start. */
+    val startGap: StartGap? = null,
 )
 
 /** One continuous recording (Bluetooth connect to disconnect). Times are epoch milliseconds. */

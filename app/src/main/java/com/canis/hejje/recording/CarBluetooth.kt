@@ -72,6 +72,23 @@ object CarBluetooth {
         main.postDelayed({ remaining = 0; finish(false) }, 3_000)
     }
 
+    /** Which of [addresses] are connected right now. Calls back once, on the main thread. */
+    fun connected(context: Context, addresses: List<String>, callback: (Set<String>) -> Unit) {
+        val main = Handler(Looper.getMainLooper())
+        if (addresses.isEmpty()) {
+            main.post { callback(emptySet()) }
+            return
+        }
+        val found = mutableSetOf<String>()
+        var left = addresses.size
+        addresses.forEach { a ->
+            isConnected(context, a) { ok ->
+                if (ok) found += a
+                if (--left == 0) callback(found)
+            }
+        }
+    }
+
     // --- Companion device link (lets Android wake the app reliably when the car connects) ---
 
     fun supportsLink(context: Context): Boolean = Build.VERSION.SDK_INT >= 31 &&

@@ -44,7 +44,7 @@ object TripEditor {
         fun obd(from: Int, to: Int) = s.data.obd?.takeIf { it.size == p.size }?.slice(from, to)
         val first = Segment(
             s.start, cut,
-            SegmentData(route(before, cutFirst = false, shift = 0), profile(0, k), s.data.events.filter { it.tMs < cutMs }, s.data.baro, obd(0, k), s.data.lean),
+            SegmentData(route(before, cutFirst = false, shift = 0), profile(0, k), s.data.events.filter { it.tMs < cutMs }, s.data.baro, obd(0, k), s.data.lean, s.data.startGap),
         )
         val second = Segment(
             cut, s.end,

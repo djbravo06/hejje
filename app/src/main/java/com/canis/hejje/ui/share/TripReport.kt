@@ -60,6 +60,10 @@ object TripReport {
         val tags: List<String>,
         val note: String,
         val passenger: Boolean = false,
+        /** The vehicle is not set yet: nothing that depends on it is shown. */
+        val unset: Boolean = false,
+        /** Started by motion: the sentence saying the start wasn't recorded; empty otherwise. */
+        val gapNote: String = "",
     )
 
     private val ink = 0xFF1D1B1A.toInt()
@@ -176,6 +180,7 @@ object TripReport {
             ),
             gap = 14f,
         )
+        if (c.gapNote.isNotBlank()) out += paragraph(c.gapNote, 10f, muted, gap = 4f)
         if (c.tags.isNotEmpty()) out += paragraph(str(R.string.pdf_tags, c.tags.joinToString(", ")), 10f, ink, gap = 4f)
         if (c.note.isNotBlank()) out += paragraph(str(R.string.pdf_note, c.note.trim()), 10f, ink, gap = 4f)
 
@@ -237,6 +242,8 @@ object TripReport {
             if (n == 0 || g.isNaN()) n.toString() else str(if (approx) R.string.stat_hard_value_approx else R.string.stat_hard_value, n, "%.2f".format(g))
         if (c.passenger) {
             out += paragraph(str(R.string.detail_passenger), 10f, muted, gap = 4f)
+        } else if (c.unset) {
+            out += paragraph(str(R.string.detail_style_unset), 10f, muted, gap = 4f)
         } else {
         out += figures(
             listOf(

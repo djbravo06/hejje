@@ -93,6 +93,10 @@ data class DetailState(
     val stats: TripStats? = null,
     val chart: ChartSeries = ChartSeries.EMPTY,
     val routes: List<MapRoute> = emptyList(),
+    /** Started by motion: the start wasn't recorded ([StartGap]); its estimated length, and the dashed line to draw. */
+    val startGap: com.canis.hejje.domain.StartGap? = null,
+    val startGapM: Double? = null,
+    val startGapLine: List<MapRoute> = emptyList(),
     val markers: List<MapMarker> = emptyList(),
     val allTags: List<TagEntity> = emptyList(),
     val settings: SettingsData = SettingsData(),
@@ -171,10 +175,24 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
         routes.firstOrNull()?.let { markers += MapMarker(it.lat.first(), it.lon.first(), 0) }
         loaded.stats?.stops?.filter { !PrivacyZones.inside(it.lat, it.lon, hidden) }?.forEach { markers += MapMarker(it.lat, it.lon, 2) }
         routes.lastOrNull()?.let { markers += MapMarker(it.lat.last(), it.lon.last(), 1) }
+        // Started by motion: what wasn't recorded, said so. The dashed line is drawn only when neither end is
+        // in a hidden place, so it never points at one.
+        val first = loaded.segments.firstOrNull()
+        val gap = first?.data?.startGap
+        val firstRoute = first?.data?.route?.takeIf { it.size > 0 }
+        val gapM = if (gap != null && firstRoute != null) gap.estimatedM(firstRoute.lat[0], firstRoute.lon[0]) else null
+        val gapLine = if (gap?.lat != null && gap.lon != null && firstRoute != null &&
+            !PrivacyZones.inside(gap.lat, gap.lon, hidden) && !PrivacyZones.inside(firstRoute.lat[0], firstRoute.lon[0], hidden)
+        ) {
+            listOf(MapRoute(doubleArrayOf(gap.lat, firstRoute.lat[0]), doubleArrayOf(gap.lon, firstRoute.lon[0]), floatArrayOf(0f, 0f)))
+        } else {
+            emptyList()
+        }
         DetailState(
             loading = false, item = item, segments = loaded.segments, stats = loaded.stats, chart = loaded.chart,
             routes = routes, markers = markers, allTags = tags, settings = settings, previous = loaded.previous, next = loaded.next,
             timeline = loaded.timeline, obd = loaded.obd, elevation = loaded.elevation, fuelScale = loaded.fuelScale,
+            startGap = gap, startGapM = gapM, startGapLine = gapLine,
         )
     }.flowOn(Dispatchers.Default) // trimming the route to private places stays off the main thread
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetailState())
@@ -183,7 +201,7 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
 
     /** Which vehicle the trip was in, and whether you were a passenger: the stats are worked out again. */
     fun setVehicle(vehicleId: Long, passenger: Boolean) = container.scope.launch {
-        runCatching { trips.setVehicle(tripId, vehicleId, passenger) }
+        runCatching { container.assignVehicle(tripId, vehicleId, passenger) }
     }
 
     /**

@@ -158,7 +158,8 @@ private fun WhoChips(all: InsightsState, who: String, onPick: (String) -> Unit) 
     val used = all.summaries.filter { !it.passenger }.map { it.vehicleId }.toSet()
     val vehicles = all.settings.vehicles.filter { it.id in used || (!it.archived && all.settings.vehicles.count { v -> !v.archived } > 1) }
     val anyPassenger = all.summaries.any { it.passenger }
-    if (vehicles.size <= 1 && !anyPassenger) return
+    val anyUnset = com.canis.hejje.domain.Vehicle.UNSET_ID in used
+    if (vehicles.size <= 1 && !anyPassenger && !anyUnset) return
     val palette = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = ScreenPadding).padding(top = 4.dp),
@@ -171,6 +172,9 @@ private fun WhoChips(all: InsightsState, who: String, onPick: (String) -> Unit) 
         )
         chip(WHO_MINE, stringResource(R.string.filter_my_vehicles), null)
         if (vehicles.size > 1) vehicles.forEach { v -> chip("v${v.id}", v.label()) { VehicleIcon(v.kind, size = 18.dp) } }
+        if (anyUnset) chip("v${com.canis.hejje.domain.Vehicle.UNSET_ID}", stringResource(R.string.vehicle_not_set)) {
+            Icon(HejjeIcons.Unknown, null, Modifier.size(18.dp), tint = palette.accent)
+        }
         if (anyPassenger) chip(WHO_PASSENGER, stringResource(R.string.passenger)) { VehicleIcon(com.canis.hejje.domain.VehicleKind.CAR, passenger = true, size = 18.dp) }
     }
 }

@@ -13,6 +13,7 @@ import androidx.core.content.IntentCompat
 import com.canis.hejje.HejjeApp
 import com.canis.hejje.data.DriveLog
 import com.canis.hejje.domain.Garage
+import kotlinx.coroutines.launch
 
 private val Context.container get() = (applicationContext as HejjeApp).container
 
@@ -88,6 +89,9 @@ class BootReceiver : BroadcastReceiver() {
         val c = context.container
         Garage.addresses(c.settings.current.vehicles).forEach { CarBluetooth.observe(context, it) }
         c.scheduleWork()
+        // What was connected before the restart no longer holds: a device connected now starts its drive.
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) c.controller.catchUp(afterBoot = true)
+        MotionDetection.sync(context, c.settings.current)
     }
 }
 
@@ -97,11 +101,31 @@ class ControlReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_STOP -> context.container.controller.manualStop()
             ACTION_KEEP -> context.container.controller.keepRecording()
+            ACTION_SET_VEHICLE -> {
+                val trip = intent.getLongExtra(EXTRA_TRIP, -1)
+                if (trip < 0) return
+                val vehicle = intent.getLongExtra(EXTRA_VEHICLE, com.canis.hejje.domain.Vehicle.UNSET_ID)
+                val passenger = intent.getBooleanExtra(EXTRA_PASSENGER, false)
+                val done = goAsync()
+                val c = context.container
+                c.notifier.cancelVehicleQuestion(trip)
+                c.scope.launch {
+                    try {
+                        runCatching { c.assignVehicle(trip, vehicle, passenger) }
+                    } finally {
+                        done.finish()
+                    }
+                }
+            }
         }
     }
 
     companion object {
         const val ACTION_STOP = "com.canis.hejje.action.STOP"
         const val ACTION_KEEP = "com.canis.hejje.action.KEEP"
+        const val ACTION_SET_VEHICLE = "com.canis.hejje.action.SET_VEHICLE"
+        const val EXTRA_TRIP = "trip"
+        const val EXTRA_VEHICLE = "vehicle"
+        const val EXTRA_PASSENGER = "passenger"
     }
 }

@@ -20,6 +20,8 @@ class WidgetStartActivity : Activity() {
         val canLocate = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         when {
             controller.live.value != null -> Unit
+            // "Start recording" on the notice shown when Android refused to start a drive by itself.
+            canLocate && intent.getBooleanExtra(EXTRA_RETRY, false) -> controller.retryRefusedStart()
             canLocate -> controller.manualStart()
             else -> startActivity(
                 Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -28,5 +30,9 @@ class WidgetStartActivity : Activity() {
         HejjeWidget.refresh(this)
         finish()
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+    }
+
+    companion object {
+        const val EXTRA_RETRY = "retry"
     }
 }
