@@ -53,6 +53,7 @@ internal class CarMap(private val context: Context) {
     private var fix: CarFix? = null
     private var lastHeading = 0f
     private var route: List<Pair<Double, Double>> = emptyList()
+    private var guide: List<Pair<Double, Double>> = emptyList()
     private var places: List<CarPlace> = emptyList()
     var northUp = false
         set(value) { field = value; follow(animate = true) }
@@ -64,6 +65,12 @@ internal class CarMap(private val context: Context) {
         set(value) { field = value.coerceIn(MIN_ZOOM, MAX_ZOOM) }
     /** Called when the driver changes [zoom], to keep it for next time. */
     var onZoom: ((Double) -> Unit)? = null
+    /** The tilt while following heading-up, degrees: only the driver changes it (3D view). */
+    var tilt = TILT
+        set(value) { field = value.coerceIn(0.0, MAX_TILT) }
+    var onTilt: ((Double) -> Unit)? = null
+    /** Dragging adjusts the 3D view (up and down tilts, sideways turns) instead of moving the map. */
+    var adjust3d = false
 
     /** The road and area under the vehicle, as last read from the map (each confirmed twice). */
     var road: String? = null
@@ -139,6 +146,7 @@ internal class CarMap(private val context: Context) {
         m.setStyle(Style.Builder().fromJson(json)) { s ->
             style = s
             pushRoute()
+            pushGuide()
             pushPlaces()
         }
     }
@@ -146,6 +154,18 @@ internal class CarMap(private val context: Context) {
     fun setRoute(points: List<Pair<Double, Double>>) {
         route = points
         pushRoute()
+    }
+
+    /** The old trip being followed (empty: none). */
+    fun setGuide(points: List<Pair<Double, Double>>) {
+        guide = points
+        pushGuide()
+    }
+
+    private fun pushGuide() {
+        val src = style?.getSourceAs<GeoJsonSource>(CarMapStyle.GUIDE) ?: return
+        val pts = guide.map { GeoPoint.fromLngLat(it.second, it.first) }
+        src.setGeoJson(FeatureCollection.fromFeatures(if (pts.size >= 2) listOf(Feature.fromGeometry(LineString.fromLngLats(pts))) else emptyList()))
     }
 
     fun setPlaces(list: List<CarPlace>) {
@@ -179,9 +199,36 @@ internal class CarMap(private val context: Context) {
     }
 
     fun scroll(dx: Float, dy: Float) {
+        if (adjust3d) { view3d(map, dx, dy); return }
         val m = map ?: return
         browsing = true
         m.scrollBy(-dx, -dy)
+    }
+
+    /**
+     * Tilts (drag up and down) and turns (drag sideways) the map. Tilting while following keeps
+     * following at the new tilt (kept for next time); turning, or tilting north-up, frees the view
+     * until [recenter].
+     */
+    private fun view3d(m: MapLibreMap?, dx: Float, dy: Float) {
+        val d = overlay?.density ?: 1f
+        val dTilt = dy / d * TILT_PER_DP
+        val dTurn = -dx / d * TURN_PER_DP
+        val turning = kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f
+        if (!browsing && !northUp && !turning) {
+            tilt += dTilt
+            onTilt?.invoke(tilt)
+            follow(animate = false)
+            return
+        }
+        browsing = true
+        val c = m?.cameraPosition ?: run { onChanged?.invoke(); return }
+        val pos = CameraPosition.Builder(c)
+            .tilt((c.tilt + if (turning) 0.0 else dTilt).coerceIn(0.0, MAX_TILT))
+            .bearing(c.bearing + if (turning) dTurn else 0.0)
+            .build()
+        m.moveCamera(CameraUpdateFactory.newCameraPosition(pos))
+        onChanged?.invoke()
     }
 
     fun scale(focusX: Float, focusY: Float, factor: Float) {
@@ -208,7 +255,7 @@ internal class CarMap(private val context: Context) {
             .target(LatLng(f.lat, f.lon))
             .zoom(zoom)
             .bearing(if (northUp) 0.0 else lastHeading.toDouble())
-            .tilt(if (northUp) 0.0 else TILT)
+            .tilt(if (northUp) 0.0 else tilt)
             .padding(v.left.toDouble(), v.top + ahead, (size.x - v.right).toDouble(), (size.y - v.bottom).toDouble())
             .build()
         val update = CameraUpdateFactory.newCameraPosition(pos)
@@ -262,6 +309,10 @@ internal class CarMap(private val context: Context) {
 
     private companion object {
         const val TILT = 50.0
+        const val MAX_TILT = 60.0
+        /** Degrees of tilt and turn per dp dragged in the 3D view. */
+        const val TILT_PER_DP = 0.25
+        const val TURN_PER_DP = 0.35
         const val DEFAULT_ZOOM = 16.5
         const val MIN_ZOOM = 4.0
         const val MAX_ZOOM = 19.5

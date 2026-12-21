@@ -179,10 +179,11 @@ reset it.
 
 In Play Console: Release → Setup → Advanced settings → Form factors → add **Android Auto** and
 accept the car app quality terms. The car app is in the **navigation** category: a free-drive map
-(your position, the road you're on, the drive so far and your places) without turn-by-turn
-directions. Google's car app quality guidelines for navigation apps expect turn-by-turn guidance, so
-the car review may ask for it or reject the Android Auto part; the phone app can go live meanwhile.
-If that happens, reply in the review with what the map does, or ask for directions to be added.
+(your position, the road you're on, the drive so far and your places) plus **turn-by-turn guidance
+along a trip you drove before** ("Drive again"): next turn and road, distance and time left, spoken
+prompts, directions on the car's cluster, and a way back when you leave the route. It has no address
+search or rerouting, so the car review may still ask for more; the phone app can go live meanwhile.
+If that happens, reply in the review describing Drive again (Android Auto → Drive again → pick a trip).
 
 ## 7. Release order
 

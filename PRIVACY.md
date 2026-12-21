@@ -92,7 +92,13 @@ places on the car's screen. While that screen is open the app reads your locatio
 even when no trip is being recorded; it is not stored unless a trip is recorded. Map tiles come from
 OpenFreeMap (and, for the Terrain style, elevation tiles from Amazon Web Services' public terrain
 tiles), the same services the phone's maps and the replay already use. Road and area names are read
-from those map tiles on the phone; no address lookup is made for them.
+from those map tiles on the phone; no address lookup is made for them. Spoken directions use the
+phone's own text-to-speech.
+
+**Follow roads.** To fit trip lines to the roads, the app downloads OpenFreeMap map tiles of the
+area each trip covers (after the trip, on any network, and once for older trips). Only tile numbers
+are requested, like any map; your GPS points are never sent. The tiles are kept on the phone (up to
+300 MB) and the fitting is done on the phone. Settings › Maps › Follow roads turns it off.
 
 ## Sharing, export and backup
 

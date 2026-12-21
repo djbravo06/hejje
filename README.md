@@ -68,7 +68,9 @@
 - **Replay video:** a short vertical video of any trip or part of one, made on the phone: a 3D view over real terrain with the real sky and weather of that hour, road and town names along the way.
 - **Stop reminders:** name a stop after you park; later drives tell you when it's coming up.
 - **Parked car:** where you left each vehicle and how long ago.
-- **Android Auto:** Hejje's own map over the whole car screen. It turns with you (or keeps north up), names the road and area you're on, draws the drive so far and your places with their full names, and keeps a small box with your speed, the drive and the engine mascot. Ten styles: Automatic, Hejje day and night, Neon dusk, Atlas, Blueprint, Radar, Sunset, Arctic and Terrain, with optional 3D buildings. No turn-by-turn directions.
+- **Android Auto:** Hejje's own map over the whole car screen. It turns with you (or keeps north up), names the road and area you're on, draws the drive so far along the roads and your places with their full names, and keeps a small fixed box with your speed, the drive, RPM or elevation, and the engine mascot. Pan, zoom, and a **3D** mode to tilt and turn the view; **Reset view** goes back to following you. Eight styles: Automatic, Hejje day and night, Neon dusk, Atlas, Sunset, Arctic and Terrain, with optional 3D buildings that let roads show through.
+- **Drive again:** on the car screen, pick a recent trip or a trip to one of your places, as driven or the other way, and get turn-by-turn directions along it: the next turn and road, distance and time left, spoken prompts (phone's voice, can be muted) and the car's own display. Leave the trip and it points you back to it. It follows a trip you drove; it doesn't search for addresses or plan new routes.
+- **Follow roads:** trip lines are fitted to the roads they were driven on, and distance is measured along them; where no road fits (car parks, tracks, new roads) the GPS path is kept. The original GPS is always kept, and Settings › Maps › Follow roads switches it all back.
 - **Home-screen widget:** this week's distance, where you parked and **Start drive**; while recording, the drive's distance and time and **Stop drive**.
 
 <p align="center">
@@ -124,4 +126,4 @@ The next release then appears in internal testing.
 
 ## Credits
 
-The wordmark ಹೆಜ್ಜೆ uses the Mallige font (GPL v2, see [`third_party/mallige`](third_party/mallige)). Maps from [OpenFreeMap](https://openfreemap.org), data © OpenStreetMap contributors.
+The wordmark ಹೆಜ್ಜೆ uses the Mallige font (GPL v2, see [`third_party/mallige`](third_party/mallige)). Maps from [OpenFreeMap](https://openfreemap.org), data © OpenStreetMap contributors. Map labels use glyphs made from [Roboto](https://github.com/googlefonts/roboto-2) (Apache 2.0, licence in `app/src/main/assets/glyphs`).

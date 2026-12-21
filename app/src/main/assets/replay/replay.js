@@ -230,7 +230,7 @@ function style() {
   const major = cls('motorway', 'trunk', 'primary', 'secondary');
   return {
     // Changes show in the very frame they are made (no fading over wall-clock time), so every frame is exact.
-    version: 8, glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf', transition: { duration: 0, delay: 0 },
+    version: 8, glyphs: location.origin + '/glyphs/{fontstack}/{range}.pbf', transition: { duration: 0, delay: 0 },
     sources: {
       omt: { type: 'vector', tiles: TILES.tiles.map(u => u.replace(/^https:\/\//, 'hejje://')), minzoom: TILES.minzoom || 0, maxzoom: TILES.maxzoom || 14 },
       dem: { type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
@@ -272,11 +272,11 @@ function style() {
       { id: 'route-glow', type: 'line', source: 'done', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-gradient': doneGradient(0, GLOW), 'line-opacity': .42, 'line-blur': 8, 'line-width': w(9, 9, 17, 30) } },
       { id: 'route', type: 'line', source: 'done', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-gradient': doneGradient(0, ROUTE), 'line-width': w(9, 3.5, 17, 10) } },
       // The road's name painted on the road ahead, facing the driver.
-      { id: 'roadname', type: 'symbol', source: 'roadname', layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 48, 'text-letter-spacing': .1, 'text-max-width': 30,
+      { id: 'roadname', type: 'symbol', source: 'roadname', layout: { 'text-field': ['get', 'label'], 'text-font': ['Roboto-Bold'], 'text-size': 48, 'text-letter-spacing': .1, 'text-max-width': 30,
         'text-rotate': ['get', 'rot'], 'text-rotation-alignment': 'map', 'text-pitch-alignment': 'map', 'text-allow-overlap': true, 'text-ignore-placement': true },
         filter: ['!', ['get', 'high']], paint: { 'text-color': '#ffffff', 'text-opacity': 0, 'text-halo-color': 'rgba(0,0,0,.22)', 'text-halo-width': 1.5, 'text-halo-blur': 1 } },
       // From high up, painted letters would be too flat to read: the number stands upright by the road instead.
-      { id: 'roadname-high', type: 'symbol', source: 'roadname', filter: ['get', 'high'], layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 34, 'text-letter-spacing': .1,
+      { id: 'roadname-high', type: 'symbol', source: 'roadname', filter: ['get', 'high'], layout: { 'text-field': ['get', 'label'], 'text-font': ['Roboto-Bold'], 'text-size': 34, 'text-letter-spacing': .1,
         'text-anchor': 'left', 'text-offset': [.9, 0], 'text-allow-overlap': true, 'text-ignore-placement': true },
         paint: { 'text-color': '#ffffff', 'text-opacity': 0, 'text-halo-color': 'rgba(0,0,0,.5)', 'text-halo-width': 2, 'text-halo-blur': 1 } },
     ],

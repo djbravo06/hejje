@@ -37,6 +37,10 @@ internal data class OverlayState(
     val engine: EngineMotion? = null,
     val cylinders: Int = 4,
     val attribution: String = "© OpenStreetMap",
+    /** "▲ 912 m": shown in the RPM's place when there is no RPM. */
+    val alt: String? = null,
+    /** A short hint at the top while the driver adjusts the 3D view. */
+    val hint: String? = null,
 )
 
 /**
@@ -80,27 +84,20 @@ internal class CarMapOverlay(context: Context) : View(context) {
         val card = if (s.colors.dark) 0xF01B2027.toInt() else 0xF7FFFFFF.toInt()
         s.puck?.let { puck(canvas, it, s, d) }
 
-        // The box: engine on the left, speed and the drive so far on the right.
+        // The box: always the same size. Engine on the left; speed, the drive so far and RPM (or
+        // elevation) on the right.
         val margin = 12f * d
         val pad = 12f * d
-        val engineH = if (s.engine != null) 54f * d else 0f
+        val fit = minOf(1f, (area.width() - margin * 2) / (BOX_W * d), (area.height() - margin * 2) / (BOX_H * d))
+        val k = d * fit
+        val boxW = BOX_W * k
+        val boxH = BOX_H * k
+        val engineH = 56f * k
         val engineW = engineH * ENGINE_ASPECT
-        val gap = if (s.engine != null) 10f * d else 0f
-        val speedSize = 32f * d
-        val unitSize = 14f * d
-        val lineSize = 14f * d
-        val speedText = s.speed ?: "–"
-        text.typeface = bold; text.textSize = speedSize
-        val speedW = text.measureText(speedText)
-        text.typeface = Typeface.DEFAULT; text.textSize = unitSize
-        val unitW = text.measureText(" " + s.speedUnit)
-        text.textSize = lineSize
-        val lineW = maxOf(text.measureText(s.line), s.rpm?.let { text.measureText(it) } ?: 0f)
-        val textW = maxOf(speedW + unitW, lineW)
-        val lines = (if (s.line.isNotEmpty()) 1 else 0) + (if (s.rpm != null) 1 else 0)
-        val textH = speedSize * .78f + lines * lineSize * 1.45f
-        val boxW = (pad * 2 + engineW + gap + textW).coerceAtMost(area.width() - margin * 2)
-        val boxH = pad * 2 + maxOf(engineH, textH)
+        val gap = 10f * k
+        val speedSize = 32f * k
+        val unitSize = 14f * k
+        val lineSize = 13.5f * k
         box.set(area.right - margin - boxW, area.bottom - margin - boxH, area.right - margin, area.bottom - margin)
         shadow(canvas, box, 14f * d, d)
         fill.style = Paint.Style.FILL; fill.color = card
@@ -110,25 +107,45 @@ internal class CarMapOverlay(context: Context) : View(context) {
             canvas.drawRoundRect(box, 14f * d, 14f * d, fill)
         }
         record?.let { it += Drawn("box", RectF(box), false) }
+        engineRect.set(box.left + pad * fit, box.centerY() - engineH / 2f, box.left + pad * fit + engineW, box.centerY() + engineH / 2f)
         s.engine?.let { e ->
-            engineRect.set(box.left + pad, box.centerY() - engineH / 2f, box.left + pad + engineW, box.centerY() + engineH / 2f)
             art.draw(canvas, engineRect, s.cylinders, e, s.colors.dark)
             record?.let { it += Drawn("engine", RectF(engineRect), false) }
         }
-        val x = box.left + pad + engineW + gap
-        val maxText = box.right - pad - x
+        val x = engineRect.right + gap
+        val maxText = box.right - pad * fit - x
+        val textH = speedSize * .78f + 2 * lineSize * 1.5f
         var y = box.centerY() - textH / 2f + speedSize * .78f
+        val speedText = s.speed ?: "–"
         text.typeface = bold; text.textSize = speedSize; text.color = ink
         canvas.drawText(speedText, x, y, text)
+        val speedW = text.measureText(speedText)
         record?.let { it += Drawn(speedText, textBounds(text, speedText, x, y), true, speedSize) }
         text.typeface = Typeface.DEFAULT; text.textSize = unitSize; text.color = muted
         canvas.drawText(" " + s.speedUnit, x + speedW, y, text)
         text.textSize = lineSize
-        for (l in listOfNotNull(s.line.takeIf { it.isNotEmpty() }, s.rpm)) {
-            y += lineSize * 1.45f
+        for (l in listOf(s.line, s.rpm ?: s.alt ?: "")) {
+            y += lineSize * 1.5f
+            if (l.isEmpty()) continue
             val shown = TextUtils.ellipsize(l, text, maxText, TextUtils.TruncateAt.END).toString()
             canvas.drawText(shown, x, y, text)
             record?.let { it += Drawn(shown, textBounds(text, shown, x, y), true, lineSize) }
+        }
+
+        // While adjusting the 3D view: what dragging does, at the top.
+        s.hint?.let { hintText ->
+            val size = 15f * d
+            text.typeface = bold; text.textSize = size
+            val shown = TextUtils.ellipsize(hintText, text, area.width() - margin * 4, TextUtils.TruncateAt.END).toString()
+            val hw = text.measureText(shown) + 32f * d
+            val hh = 36f * d
+            pill.set(area.centerX() - hw / 2f, area.top + margin, area.centerX() + hw / 2f, area.top + margin + hh)
+            shadow(canvas, pill, hh / 2f, d)
+            fill.style = Paint.Style.FILL; fill.color = card
+            canvas.drawRoundRect(pill, hh / 2f, hh / 2f, fill)
+            text.color = ink
+            canvas.drawText(shown, pill.left + 16f * d, pill.centerY() + size * .36f, text)
+            record?.let { it += Drawn("hint", RectF(pill), false) }
         }
 
         // The road and area, centred in the space left of the box (above it when too narrow).
@@ -225,5 +242,8 @@ internal class CarMapOverlay(context: Context) : View(context) {
         const val WARN = 0xFFE8772E.toInt()
         /** The engine drawing is this much wider than tall (818 × 574 units). */
         const val ENGINE_ASPECT = 818f / 574f
+        /** The box's fixed size, dp. */
+        const val BOX_W = 236f
+        const val BOX_H = 96f
     }
 }

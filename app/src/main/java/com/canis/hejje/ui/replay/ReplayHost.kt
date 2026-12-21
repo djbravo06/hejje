@@ -60,7 +60,7 @@ private fun replayWebView(context: Context, json: String, id: Int, jobs: ReplayJ
             return runCatching {
                 when {
                     path == "/font/mallige.ttf" -> WebResourceResponse("font/ttf", null, context.resources.openRawResource(R.font.mallige_bold))
-                    path.startsWith("/replay/") && !path.contains("..") ->
+                    (path.startsWith("/replay/") || path.startsWith("/glyphs/")) && !path.contains("..") ->
                         WebResourceResponse(mimeOf(path), "utf-8", context.assets.open(path.removePrefix("/")))
                     else -> null
                 }

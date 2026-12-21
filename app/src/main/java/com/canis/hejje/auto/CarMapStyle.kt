@@ -30,16 +30,6 @@ internal enum class CarSkin(val key: String, @StringRes val label: Int, val colo
         roadMinor = "#FFFFFF", roadMajor = "#F4C04E", motorway = "#5B8FD1", casing = "#B9A88C", rail = "#BDB09A",
         label = "#3B3227", labelMinor = "#6B5F50", halo = "#FBF5EA", route = "#E8592E", routeCasing = "#FFFFFF", place = "#C2412A",
     )),
-    BLUEPRINT("blueprint", R.string.car_skin_blueprint, SkinColors(
-        dark = true, background = "#123A6B", water = "#0C2E58", green = "#143F70", building = "#18467C", buildingTop = "#235894",
-        roadMinor = "#5F8CC4", roadMajor = "#D6E7FF", motorway = "#FFFFFF", casing = null, rail = "#4C78AE",
-        label = "#E6F0FF", labelMinor = "#A9C4E8", halo = "#123A6B", route = "#FFB547", routeCasing = "#123A6B", place = "#FFB547",
-    )),
-    RADAR("radar", R.string.car_skin_radar, SkinColors(
-        dark = true, background = "#050A06", water = "#04190F", green = "#07130A", building = "#0A1C10", buildingTop = "#0F2A18",
-        roadMinor = "#1A5A31", roadMajor = "#35C963", motorway = "#7CFF9E", casing = null, rail = "#15452A",
-        label = "#8DFFAD", labelMinor = "#4FBF72", halo = "#050A06", route = "#FFB000", routeCasing = "#050A06", place = "#FFB000", glow = true,
-    )),
     SUNSET("sunset", R.string.car_skin_sunset, SkinColors(
         dark = true, background = "#2A1A2D", water = "#1D2040", green = "#2D2131", building = "#382536", buildingTop = "#4A2F45",
         roadMinor = "#4B3047", roadMajor = "#E07A5F", motorway = "#F2CC8F", casing = null, rail = "#45303F",
@@ -73,7 +63,10 @@ internal class SkinColors(
     val label: String, val labelMinor: String, val halo: String,
     val route: String, val routeCasing: String, val place: String,
     val glow: Boolean = false, val hills: Boolean = false,
-)
+) {
+    /** The old trip being followed: the place colour, which differs from the drive line on every skin. */
+    val guide: String get() = if (dark) "#7FB6FF" else "#2F6FD6"
+}
 
 /**
  * The car map's style JSON. Names are kept few and large: main road names from zoom 14, other
@@ -83,11 +76,13 @@ internal class SkinColors(
  */
 internal object CarMapStyle {
     const val ROUTE = "route"
+    const val GUIDE = "guide-route"
+    /** How strongly roads show through raised buildings. */
+    private const val XRAY = 0.35
     const val PLACES = "places"
     const val ROAD_QUERY = "road-query"
     const val AREA_QUERY = "area-query"
     const val PLACE_NAME = "place-name"
-    private const val GLYPHS = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
     /** Free elevation tiles (Terrarium encoding), the same the replay uses. */
     private const val DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
     private const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
@@ -108,7 +103,7 @@ internal object CarMapStyle {
         }
         fun label(id: String, layer: String, filter: String, size: String, color: String, minzoom: Number, maxzoom: Number = 24, line: Boolean = false, bold: Boolean = false) {
             layers += """{"id":"$id","type":"symbol","source":"ofm","source-layer":"$layer","minzoom":$minzoom,"maxzoom":$maxzoom,"filter":$filter,""" +
-                """"layout":{"text-field":$NAME,"text-font":["${if (bold) "Noto Sans Bold" else "Noto Sans Regular"}"],"text-size":$size,""" +
+                """"layout":{"text-field":$NAME,"text-font":["${if (bold) MapStyle.FONT_BOLD else MapStyle.FONT}"],"text-size":$size,""" +
                 (if (line) """"symbol-placement":"line","text-padding":40,""" else """"text-padding":8,""") + """"text-max-width":9},""" +
                 """"paint":{"text-color":"$color","text-halo-color":"${c.halo}","text-halo-width":1.8}}"""
         }
@@ -128,13 +123,7 @@ internal object CarMapStyle {
         fill("park", "park", c.green)
         fill("water", "water", c.water)
         line("waterway", "waterway", c.water, """["==",["geometry-type"],"LineString"]""", w(8 to 0.5, 14 to 2.0), minzoom = 8)
-        if (buildings3d) {
-            layers += """{"id":"building","type":"fill-extrusion","source":"ofm","source-layer":"building","minzoom":15,""" +
-                """"paint":{"fill-extrusion-color":"${c.buildingTop}","fill-extrusion-opacity":0.55,""" +
-                """"fill-extrusion-height":["coalesce",["get","render_height"],8],"fill-extrusion-base":["coalesce",["get","render_min_height"],0]}}"""
-        } else {
-            fill("building", "building", c.building, minzoom = 15)
-        }
+        if (!buildings3d) fill("building", "building", c.building, minzoom = 15)
         line("rail", "transportation", c.rail, """["==",["get","class"],"rail"]""", w(10 to 0.5, 16 to 1.5), minzoom = 10, dash = "[3,3]")
         c.casing?.let { casing ->
             line("road-minor-casing", "transportation", casing, minor, w(12 to 1.0, 14 to 3.5, 18 to 16.0), minzoom = 13)
@@ -154,11 +143,29 @@ internal object CarMapStyle {
             """"filter":["in",["get","class"],["literal",["suburb","neighbourhood","quarter","village","hamlet","town","city"]]],""" +
             """"paint":{"circle-radius":2,"circle-color":"${c.background}","circle-opacity":0.01}}"""
 
+        // The old trip being followed, under the drive so far.
+        val routeW = w(10 to 4.0, 14 to 7.0, 16 to 10.0, 18 to 15.0)
+        val guideW = w(10 to 7.0, 14 to 12.0, 16 to 17.0, 18 to 24.0)
+        layers += """{"id":"guide","type":"line","source":"$GUIDE","layout":{"line-cap":"round","line-join":"round"},""" +
+            """"paint":{"line-color":"${c.guide}","line-width":$guideW,"line-opacity":0.5}}"""
         // The drive so far, over the roads.
         layers += """{"id":"route-casing","type":"line","source":"$ROUTE","layout":{"line-cap":"round","line-join":"round"},""" +
             """"paint":{"line-color":"${c.routeCasing}","line-width":${w(10 to 6.5, 14 to 11.0, 16 to 15.0, 18 to 21.0)}}}"""
         layers += """{"id":"route","type":"line","source":"$ROUTE","layout":{"line-cap":"round","line-join":"round"},""" +
-            """"paint":{"line-color":"${c.route}","line-width":${w(10 to 4.0, 14 to 7.0, 16 to 10.0, 18 to 15.0)}}}"""
+            """"paint":{"line-color":"${c.route}","line-width":$routeW}}"""
+        if (buildings3d) {
+            // Raised buildings over the roads, and the roads (and drive) faintly through them, so a
+            // road behind a building still shows where it goes.
+            layers += """{"id":"building","type":"fill-extrusion","source":"ofm","source-layer":"building","minzoom":15,""" +
+                """"paint":{"fill-extrusion-color":"${c.buildingTop}","fill-extrusion-opacity":0.7,""" +
+                """"fill-extrusion-height":["coalesce",["get","render_height"],8],"fill-extrusion-base":["coalesce",["get","render_min_height"],0]}}"""
+            line("road-major-xray", "transportation", c.roadMajor, major, majorW, minzoom = 15, opacity = XRAY)
+            line("motorway-xray", "transportation", c.motorway, motorway, motorwayW, minzoom = 15, opacity = XRAY)
+            layers += """{"id":"guide-xray","type":"line","source":"$GUIDE","minzoom":15,"layout":{"line-cap":"round","line-join":"round"},""" +
+                """"paint":{"line-color":"${c.guide}","line-width":$guideW,"line-opacity":${XRAY * 0.8}}}"""
+            layers += """{"id":"route-xray","type":"line","source":"$ROUTE","minzoom":15,"layout":{"line-cap":"round","line-join":"round"},""" +
+                """"paint":{"line-color":"${c.route}","line-width":$routeW,"line-opacity":${XRAY + 0.1}}}"""
+        }
 
         // Few names, large: main roads from zoom 14, side streets only when close in.
         label("road-name-minor", "transportation_name", """["in",["get","class"],["literal",["tertiary","minor"]]]""", "14", c.labelMinor, minzoom = 16.5, line = true)
@@ -171,13 +178,13 @@ internal object CarMapStyle {
         // The user's places, always shown with their full names.
         layers += """{"id":"place-dot","type":"circle","source":"$PLACES","paint":{"circle-radius":8,"circle-color":"${c.place}",""" +
             """"circle-stroke-color":"${c.halo}","circle-stroke-width":2.5}}"""
-        layers += """{"id":"$PLACE_NAME","type":"symbol","source":"$PLACES","layout":{"text-field":["get","name"],"text-font":["Noto Sans Bold"],""" +
+        layers += """{"id":"$PLACE_NAME","type":"symbol","source":"$PLACES","layout":{"text-field":["get","name"],"text-font":["${MapStyle.FONT_BOLD}"],""" +
             """"text-size":17,"text-max-width":16,"text-anchor":"top","text-offset":[0,0.9],"text-allow-overlap":true,"text-ignore-placement":true},""" +
             """"paint":{"text-color":"${c.label}","text-halo-color":"${c.halo}","text-halo-width":2}}"""
 
         val dem = if (c.hills) ""","dem":{"type":"raster-dem","tiles":["$DEM"],"tileSize":256,"encoding":"terrarium","maxzoom":14}""" else ""
         val sources = """"ofm":{"type":"vector","url":"${MapStyle.TILES}","attribution":"${MapStyle.ATTRIBUTION}"},""" +
-            """"$ROUTE":{"type":"geojson","data":$EMPTY},"$PLACES":{"type":"geojson","data":$EMPTY}$dem"""
-        return """{"version":8,"name":"Hejje car","glyphs":"$GLYPHS","sources":{$sources},"layers":[${layers.joinToString(",")}]}"""
+            """"$ROUTE":{"type":"geojson","data":$EMPTY},"$GUIDE":{"type":"geojson","data":$EMPTY},"$PLACES":{"type":"geojson","data":$EMPTY}$dem"""
+        return """{"version":8,"name":"Hejje car","glyphs":"${MapStyle.GLYPHS}","sources":{$sources},"layers":[${layers.joinToString(",")}]}"""
     }
 }

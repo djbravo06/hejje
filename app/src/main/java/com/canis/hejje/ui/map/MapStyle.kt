@@ -26,7 +26,13 @@ object MapStyle {
     )
 
     const val TILES = "https://tiles.openfreemap.org/planet"
-    private const val GLYPHS = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
+    /**
+     * Label glyphs made from Roboto, the phone's system font, shipped with the app (assets/glyphs),
+     * so map names match the rest of the app and need no download.
+     */
+    const val GLYPHS = "asset://glyphs/{fontstack}/{range}.pbf"
+    const val FONT = "Roboto-Regular"
+    const val FONT_BOLD = "Roboto-Bold"
     const val ATTRIBUTION = "OpenFreeMap © OpenMapTiles Data from OpenStreetMap"
 
     fun backgroundColor(dark: Boolean): String = (if (dark) this.dark else light).background
@@ -48,7 +54,7 @@ object MapStyle {
             }
             fun label(id: String, layer: String, filter: String, size: String, color: String, minzoom: Int = 0, maxzoom: Int = 24, line: Boolean = false) {
                 layers += """{"id":"$id","type":"symbol","source":"ofm","source-layer":"$layer","minzoom":$minzoom,"maxzoom":$maxzoom,"filter":$filter,""" +
-                    """"layout":{"text-field":["coalesce",["get","name:latin"],["get","name"]],"text-font":["Noto Sans Regular"],"text-size":$size,""" +
+                    """"layout":{"text-field":["coalesce",["get","name:latin"],["get","name"]],"text-font":["$FONT"],"text-size":$size,""" +
                     (if (line) """"symbol-placement":"line",""" else "") + """"text-max-width":8},""" +
                     """"paint":{"text-color":"$color","text-halo-color":"${c.halo}","text-halo-width":1.2}}"""
             }

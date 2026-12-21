@@ -10,7 +10,9 @@ import android.graphics.RectF
 import androidx.car.app.CarContext
 import androidx.car.app.model.Action
 import androidx.car.app.model.ListTemplate
+import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
+import androidx.car.app.navigation.model.RoutingInfo
 import androidx.car.app.testing.TestCarContext
 import androidx.car.app.versioning.CarAppApiLevels
 import androidx.test.core.app.ApplicationProvider
@@ -19,6 +21,8 @@ import com.canis.hejje.HejjeApp
 import com.canis.hejje.domain.DriveSim
 import com.canis.hejje.obd.ObdSample
 import com.canis.hejje.recording.LiveState
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -100,13 +104,71 @@ class CarMapTest {
         idle()
         val t = screen.onGetTemplate() as NavigationTemplate
         val actions = t.actionStrip!!.actions
-        assertEquals(2, actions.size)
+        assertEquals(4, actions.size)
         assertEquals("Style", actions[0].title.toString())
+        assertEquals("Drive again", actions[1].title.toString())
+        assertEquals("3D", actions[3].title.toString())
         val map = t.mapActionStrip!!.actions
         assertEquals(Action.TYPE_PAN, map[0].type)
         assertEquals(3, map.size) // pan, zoom in, zoom out; "back to the vehicle" only after panning
         // Older cars without map buttons still get the map and the two buttons.
         assertNull((CarMapScreen(car(CarAppApiLevels.LEVEL_1)).onGetTemplate() as NavigationTemplate).mapActionStrip)
+    }
+
+    @Test fun driveAgain_listsRecentTrips_andGuidanceGivesTurnsAndOffRoute() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        val sim = DriveSim(t = System.currentTimeMillis() - 3_600_000L)
+        sim.drive(60, 14f).drive(8, 8f, turnPerSec = 11.0).drive(80, 14f).drive(5, 0f, accel = 2f)
+        val seg = sim.segment()
+        val id = runBlocking { app.container.trips.insertTrip("follow", listOf(seg), "", "Home", "Office", emptyList()) }
+
+        val pick = DriveAgainScreen(car())
+        idle()
+        val list = pick.onGetTemplate() as ListTemplate
+        assertEquals("Recent trips", list.sectionedLists.last().header.toString())
+        assertEquals("Home → Office", (list.sectionedLists.last().itemList.items[0] as androidx.car.app.model.Row).title.toString())
+
+        val scope = MainScope()
+        val g = CarGuidance(car(), app.container, scope)
+        g.voice = false
+        var started = false
+        g.start(id, false) { started = it }
+        repeat(30) { if (!started) idle() }
+        assertTrue(started)
+        // At the start of the trip: the next turn, with the distance to it.
+        val r = seg.data.route
+        g.onFix(r.lat[1], r.lon[1], 10f)
+        val info = g.navigationInfo()
+        assertTrue("expected a turn, got $info", info is RoutingInfo)
+        assertTrue(g.estimate() != null)
+        // Far from the trip, twice: "off the trip", with the way back.
+        g.onFix(r.lat[1] + 0.003, r.lon[1], 10f)
+        g.onFix(r.lat[1] + 0.003, r.lon[1], 10f)
+        assertTrue(g.navigationInfo() is MessageInfo)
+        // Back on it: turns again.
+        g.onFix(r.lat[2], r.lon[2], 10f)
+        g.onFix(r.lat[2], r.lon[2], 10f)
+        assertTrue(g.navigationInfo() is RoutingInfo)
+        g.release()
+        scope.cancel()
+    }
+
+    @Test fun mode3d_tiltsAndTurns_andResetViewFollowsAgain() {
+        val m = CarMap(car())
+        m.tilt = 40.0
+        var saved = -1.0
+        m.onTilt = { saved = it }
+        m.adjust3d = true
+        m.scroll(0f, -40f) // drag: tilts
+        assertTrue("tilt changed: ${m.tilt}", m.tilt != 40.0)
+        assertEquals(m.tilt, saved, 0.001)
+        assertFalse(m.browsing)
+        m.scroll(60f, 0f) // sideways: turns the map, so it stops following the heading
+        assertTrue(m.browsing)
+        m.adjust3d = false
+        m.recenter()
+        assertFalse(m.browsing)
+        assertTrue(m.tilt in 0.0..60.0)
     }
 
     @Test fun zoom_staysWhereTheDriverLeavesIt_andIsKept() {
@@ -133,11 +195,11 @@ class CarMapTest {
 
     @Test fun styleScreen_listsEverySkin_andSavesTheChoice() {
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
-        runBlocking { app.container.settings.update { it.copy(carSkin = "radar") } }
+        runBlocking { app.container.settings.update { it.copy(carSkin = "sunset") } }
         val screen = CarSkinScreen(car())
         val list = (screen.onGetTemplate() as ListTemplate).singleList!!
         assertEquals(CarSkin.entries.size, list.items.size)
-        assertEquals(CarSkin.entries.indexOf(CarSkin.RADAR), list.selectedIndex)
+        assertEquals(CarSkin.entries.indexOf(CarSkin.SUNSET), list.selectedIndex)
         list.onSelectedDelegate!!.sendSelected(CarSkin.entries.indexOf(CarSkin.ATLAS), object : androidx.car.app.OnDoneCallback {})
         idle()
         assertEquals("atlas", app.container.settings.current.carSkin)
@@ -174,9 +236,12 @@ class CarMapTest {
                 "Sarjapur Main Road", "Bellandur", engine = engine(850f, 0f, coolant = 108f)),
             "parked" to OverlayState(CarSkin.NIGHT.colors(true), null, "km/h", "Not recording", null, false, null, "Koramangala",
                 puckFresh = false, engine = EngineMotion().apply { step(.1f, null, 4) }),
-            "long-names" to OverlayState(CarSkin.BLUEPRINT.colors(true), "54", "km/h", "212.8 km · 3 h 41 min", null, false,
+            "long-names" to OverlayState(CarSkin.NEON.colors(true), "54", "km/h", "212.8 km · 3 h 41 min", null, false,
                 "Bengaluru–Mysuru Access-Controlled Expressway", "Kumbalgodu Industrial Area", engine = engine(Float.NaN, 54f)),
+            "elevation-3d" to OverlayState(CarSkin.SUNSET.colors(false), "36", "km/h", "18.0 km · 41 min", null, false, "Kanakapura Road", "Thalaghattapura",
+                engine = engine(Float.NaN, 36f), alt = "▲ 912 m", hint = "Drag to tilt and turn the map"),
         )
+        val boxes = HashMap<String, android.util.Size>()
         for ((size, full, d) in sizes) for ((name, base) in cases) {
             val w = full.width(); val h = full.height()
             // The host keeps the top-right buttons and the map buttons on the right.
@@ -197,9 +262,16 @@ class CarMapTest {
             }
             val drawn = o.record!!
             val box = drawn.single { it.what == "box" }.rect
+            // One fixed shape: the same box whatever it shows.
+            val bs = android.util.Size(box.width().toInt(), box.height().toInt())
+            assertEquals("$size $name: fixed box", boxes.getOrPut(size) { bs }, bs)
             val inside = RectF(free)
+            drawn.singleOrNull { it.what == "hint" }?.let { hint ->
+                assertTrue("$size $name: hint inside", inside.contains(hint.rect))
+                assertFalse("$size $name: hint clear of the box", RectF.intersects(hint.rect, box))
+            }
             assertTrue("$size $name: box inside the free area", inside.contains(box))
-            drawn.filter { it.text }.forEach { assertTrue("$size $name: '${it.what}' inside the box", RectF(box).apply { inset(-1f, -1f) }.contains(it.rect)) }
+            drawn.filter { it.text && it.what != base.hint }.forEach { assertTrue("$size $name: '${it.what}' inside the box", RectF(box).apply { inset(-1f, -1f) }.contains(it.rect)) }
             drawn.singleOrNull { it.what == "pill" }?.let { pill ->
                 assertTrue("$size $name: pill inside", inside.contains(pill.rect))
                 assertFalse("$size $name: pill clear of the box", RectF.intersects(pill.rect, box))
