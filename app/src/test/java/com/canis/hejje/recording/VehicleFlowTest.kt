@@ -96,6 +96,10 @@ class VehicleFlowTest {
         c.manualStart()
         idle()
         assertTrue(c.isRecording)
+        // Started by hand with no vehicle's Bluetooth connected: not set until chosen, never a guess.
+        assertEquals(Vehicle.UNSET_ID, c.live.value!!.vehicleId)
+        c.setTripVehicle(2)
+        idle()
         assertEquals(2L, c.live.value!!.vehicleId)
         val ride = DriveSim(t = now).drive(300, 12f).drive(8, 0f, accel = 3f)
         c.feed(ride)
@@ -134,7 +138,8 @@ class VehicleFlowTest {
         eventually("trip saved") { all().size == 1 }
         val trip = all().single()
         assertTrue(trip.passenger)
-        assertEquals(1L, trip.vehicleId)
+        // Not chosen: a passenger trip in an unknown vehicle, not the last one used.
+        assertEquals(Vehicle.UNSET_ID, trip.vehicleId)
         Thread.sleep(200)
         assertEquals(42L, app.container.settings.current.parkedAt)
     }
@@ -142,6 +147,8 @@ class VehicleFlowTest {
     @Test fun carAfterBike_withinTheJoinGap_staysTwoTrips() {
         val c = controller()
         c.manualStart()
+        idle()
+        c.setTripVehicle(2)
         idle()
         val ride = DriveSim(t = now).drive(200, 12f).drive(8, 0f, accel = 3f)
         c.feed(ride)
@@ -158,5 +165,21 @@ class VehicleFlowTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(grace))
         eventually("car trip") { all().size == 2 }
         assertEquals(setOf(1L, 2L), all().map { it.vehicleId }.toSet())
+    }
+
+    @Test fun handStartedTrip_notSet_staysUnset_andLeavesTheParkedSpotAlone() {
+        setSettings { it.copy(parkedAt = 42L, parkedLat = 1.0, parkedLon = 2.0) }
+        val c = controller()
+        c.manualStart()
+        idle()
+        c.feed(DriveSim(t = now).drive(200, 14f).drive(8, 0f, accel = 3f))
+        c.manualStop()
+        eventually("trip saved") { all().size == 1 }
+        val trip = all().single()
+        assertEquals(Vehicle.UNSET_ID, trip.vehicleId)
+        assertFalse(trip.passenger)
+        Thread.sleep(200)
+        // Which vehicle's spot would it be? None is moved until the vehicle is chosen.
+        assertEquals(42L, app.container.settings.current.parkedAt)
     }
 }

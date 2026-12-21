@@ -32,6 +32,9 @@
 ### Recording
 - Starts on a vehicle's Bluetooth (car audio, a helmet headset), or by hand from the app, the home-screen widget or the "Record drive" Quick Settings tile.
 - Ends on Bluetooth disconnect or after standing still; each vehicle sets which.
+- Started by hand with no vehicle's Bluetooth connected? The trip stays "Vehicle not set" and you're asked which it was. Nothing is guessed.
+- Optional **Start by motion** for vehicles without Bluetooth: the phone notices you've set off (or left the parking spot) and starts recording. The part before it noticed isn't recorded, and the trip page says so, with a dashed line from where you probably started; it's never added to the figures.
+- If Android blocks a start in the background, a notification lets you start with one tap, and missed connections are caught up when the app next runs.
 - A calm drive card while you drive: one big speed figure, distance and time, and one line for what matters now (the next stop, or an engine warning only when something is wrong).
 - Speed comes from GPS plus the phone's motion sensors, so it reacts quickly and reads zero when you stop.
 

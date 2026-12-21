@@ -613,7 +613,7 @@
 
     <!-- Onboarding -->
     <string name="onboarding_welcome_title">Every drive, recorded for you</string>
-    <string name="onboarding_welcome_body">Recording starts when your phone connects to your car and stops when it disconnects. Everything stays on this phone.</string>
+    <string name="onboarding_welcome_body">Recording starts when your phone connects to your vehicle\'s Bluetooth, and ends when it disconnects or after 15 minutes standing still. You can also start by hand. Everything stays on this phone.</string>
     <string name="onboarding_start">Get started</string>
     <string name="onboarding_location_title">Allow location</string>
     <string name="onboarding_location_body">The app needs your precise location to draw the route and measure distance and speed. Choose “Precise” and “While using the app”.</string>
@@ -622,8 +622,8 @@
     <string name="onboarding_background_action">Open location setting</string>
     <string name="onboarding_notifications_title">Allow notifications</string>
     <string name="onboarding_notifications_body">You will see a small notification while a drive is recorded, and a short summary afterwards.</string>
-    <string name="onboarding_car_title">Choose your car</string>
-    <string name="onboarding_car_body">Allow access to nearby devices, then pick your car from your paired Bluetooth devices.</string>
+    <string name="onboarding_car_title">Add your vehicle</string>
+    <string name="onboarding_car_body">Choose what you drive or ride. Then allow nearby devices and pick its Bluetooth, so drives start on their own. You can add more vehicles later in the Garage.</string>
     <string name="onboarding_car_later">Choose later</string>
     <string name="onboarding_battery_title">Let it run in the background</string>
     <string name="onboarding_battery_body">Android puts unused apps to sleep, which would stop drives from being recorded. Tap the button and choose “Allow”.</string>
@@ -1035,4 +1035,12 @@
     <string name="detail_gap_parked">Started by motion: the first ≈ %1$s from where you parked wasn\'t recorded and isn\'t in these figures.</string>
     <string name="detail_gap_home">Started by motion: the first ≈ %1$s from Home wasn\'t recorded and isn\'t in these figures.</string>
     <string name="detail_gap_unknown">Started by motion: the first part of this drive wasn\'t recorded and isn\'t in these figures.</string>
+    <string name="onboarding_no_bluetooth">No Bluetooth</string>
+    <string name="onboarding_motion_title">Start by motion</string>
+    <string name="onboarding_motion_body">Optional. For a vehicle without Bluetooth, the phone can notice when you set off and start recording. It notices after a minute or two, so the first part of a drive isn\'t recorded; the trip says so. Uses Physical activity, on this phone only.</string>
+    <string name="onboarding_motion_action">Turn on</string>
+    <string name="onboarding_motion_on">On. You can change this in Settings › Recording.</string>
+    <string name="onboarding_not_now">Not now</string>
+    <string name="onboarding_maker_title">Allow auto-start</string>
+    <string name="onboarding_maker_body">This phone can stop apps from starting on their own, which would miss drives. Tap Open and allow Hejje to auto-start or run in the background.</string>
 </resources>

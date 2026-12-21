@@ -109,7 +109,10 @@ class MapRoute(
     }
 }
 
-/** kind: 0 = start, 1 = end, 2 = stop along the way, 3 = parked car. */
+/** Extra room below the route for the colour chip that sits over the map's bottom edge. */
+private val BOTTOM_ROOM = 20.dp
+
+/** kind: 0 = start, 1 = end, 2 = stop along the way, 3 = parked car, 4 = probable start of an unrecorded part. */
 data class MapMarker(val lat: Double, val lon: Double, val kind: Int)
 
 data class MapCircle(val lat: Double, val lon: Double, val radiusM: Double)
@@ -188,7 +191,7 @@ fun TripMap(
         }
     }
     if (mapView == null) {
-        RouteCanvas(routes, modifier, bySpeed, markers, byFuel)
+        RouteCanvas(routes, modifier, bySpeed, markers, byFuel, dashed)
         return
     }
 
@@ -251,7 +254,7 @@ fun TripMap(
                 center != null && Geo.valid(center.first, center.second) ->
                     m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(center.first, center.second)).zoom(14.5).build()))
                 points.size >= 2 && points.any { it.latitude != points[0].latitude || it.longitude != points[0].longitude } ->
-                    m.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(points).build(), pad, top, pad, pad))
+                    m.moveCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(points).build(), pad, top, pad, pad + with(density) { BOTTOM_ROOM.roundToPx() }))
                 points.isNotEmpty() -> m.moveCamera(CameraUpdateFactory.newLatLngZoom(points[0], 15.0))
                 else -> Unit
             }
@@ -367,7 +370,7 @@ private object MapLayers {
         // Markers and the highlighted point sit above the route.
         source(style, "markers", pointsJson(markers.map { Triple(it.lat, it.lon, it.kind) }))
         source(style, "highlight", pointsJson(emptyList()))
-        listOf("marker-stop", "marker-start", "marker-end", "marker-parked", "highlight").forEach { style.removeLayer(it) }
+        listOf("marker-stop", "marker-gap", "marker-start", "marker-end", "marker-parked", "highlight").forEach { style.removeLayer(it) }
         val accent = palette.accent.toArgb()
         val casing = palette.routeCasing.toArgb()
         fun marker(id: String, kind: Int, radius: Float, fill: Int, stroke: Int, strokeWidth: Float) = style.addLayer(
@@ -377,6 +380,7 @@ private object MapLayers {
             ),
         )
         marker("marker-stop", 2, 3.5f, casing, accent, 1.5f)
+        marker("marker-gap", 4, 4.5f, casing, accent, 2f)
         addFlags(style, flags)
         flagLayer(style, "marker-start", "markers", 0, Flags.START)
         flagLayer(style, "marker-end", "markers", 1, Flags.END)
@@ -435,7 +439,10 @@ private object MapLayers {
 
 /** Plain drawing of the route, used when the map engine is unavailable and in previews. */
 @Composable
-fun RouteCanvas(routes: List<MapRoute>, modifier: Modifier = Modifier, bySpeed: Boolean = true, markers: List<MapMarker> = emptyList(), byFuel: Boolean = false) {
+fun RouteCanvas(
+    routes: List<MapRoute>, modifier: Modifier = Modifier, bySpeed: Boolean = true, markers: List<MapMarker> = emptyList(), byFuel: Boolean = false,
+    dashed: List<MapRoute> = emptyList(),
+) {
     val palette = LocalPalette.current
     val flags = rememberFlags(palette)
     val flagImages = remember(flags) { flags.first.asImageBitmap() to flags.second.asImageBitmap() }
@@ -451,8 +458,9 @@ fun RouteCanvas(routes: List<MapRoute>, modifier: Modifier = Modifier, bySpeed: 
             val spanY = max(1.0, Geo.y(lats.max(), lat0) - Geo.y(lats.min(), lat0))
             val pad = 44.dp.toPx()
             val top = pad + FLAG_ROOM.toPx()
-            val scale = min((size.width - 2 * pad) / spanX, (size.height - pad - top) / spanY).toFloat()
-            val midY = top + (size.height - pad - top) / 2
+            val bottom = pad + BOTTOM_ROOM.toPx()
+            val scale = min((size.width - 2 * pad) / spanX, (size.height - bottom - top) / spanY).toFloat()
+            val midY = top + (size.height - bottom - top) / 2
             fun at(lat: Double, lon: Double) = Offset(
                 size.width / 2 + (Geo.x(lon, lon0, lat0) * scale).toFloat(),
                 midY - (Geo.y(lat, lat0) * scale).toFloat(),
@@ -467,12 +475,20 @@ fun RouteCanvas(routes: List<MapRoute>, modifier: Modifier = Modifier, bySpeed: 
                     drawLine(color, at(r.lat[i - 1], r.lon[i - 1]), at(r.lat[i], r.lon[i]), 4.5.dp.toPx(), StrokeCap.Round)
                 }
             }
+            // Not recorded: a dashed straight line, never mistaken for the route itself.
+            val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 5.dp.toPx()))
+            for (r in dashed) {
+                for (i in 1 until r.size) {
+                    drawLine(palette.accent.copy(alpha = 0.7f), at(r.lat[i - 1], r.lon[i - 1]), at(r.lat[i], r.lon[i]), 3.dp.toPx(), StrokeCap.Butt, dash)
+                }
+            }
             for (m in markers) {
                 val p = at(m.lat, m.lon)
                 when (m.kind) {
                     0 -> drawFlag(flagImages.first, p)
                     1 -> drawFlag(flagImages.second, p)
                     2 -> { drawCircle(palette.accent, 4.5.dp.toPx(), p); drawCircle(palette.routeCasing, 3.dp.toPx(), p) }
+                    4 -> { drawCircle(palette.accent, 6.5.dp.toPx(), p); drawCircle(palette.routeCasing, 4.5.dp.toPx(), p) }
                     else -> { drawCircle(palette.routeCasing, 8.5.dp.toPx(), p); drawCircle(palette.accent, 6.dp.toPx(), p) }
                 }
             }

@@ -188,6 +188,7 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
         } else {
             emptyList()
         }
+        gapLine.firstOrNull()?.let { markers += MapMarker(it.lat[0], it.lon[0], 4) }
         DetailState(
             loading = false, item = item, segments = loaded.segments, stats = loaded.stats, chart = loaded.chart,
             routes = routes, markers = markers, allTags = tags, settings = settings, previous = loaded.previous, next = loaded.next,

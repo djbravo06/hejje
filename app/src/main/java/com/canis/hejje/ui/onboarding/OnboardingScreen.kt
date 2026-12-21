@@ -1,5 +1,19 @@
 package com.canis.hejje.ui.onboarding
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.canis.hejje.domain.VehicleKind
+import com.canis.hejje.recording.MotionDetection
+import com.canis.hejje.recording.PhoneMaker
+import com.canis.hejje.ui.components.icon
+import com.canis.hejje.ui.components.labelRes
+import com.canis.hejje.ui.settings.rememberCarLinker
 import com.canis.hejje.domain.BtDevice
 import com.canis.hejje.domain.Vehicle
 import com.canis.hejje.domain.Garage
@@ -76,7 +90,8 @@ private class Step(val icon: ImageVector?, val phases: List<Phase>) {
     fun complete(): Boolean = phases.all { it.fix == null || it.done() }
 }
 
-/** First-run guide in four steps: explains each permission in plain words before Android asks for it. */
+/** First-run guide: explains each permission in plain words before Android asks for it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OnboardingScreen() {
     val container = LocalContainer.current
@@ -88,7 +103,17 @@ fun OnboardingScreen() {
     val resume = rememberResumeTick()
     var refresh by remember { mutableIntStateOf(0) }
 
-    // Welcome, location, car, running in the background.
+    // "Open" on the phone maker's auto-start page can't be checked afterwards: once opened, it counts as done.
+    var makerOpened by rememberSaveable { mutableStateOf(false) }
+    var motionAsked by rememberSaveable { mutableStateOf(false) }
+    var noBluetooth by rememberSaveable { mutableStateOf(false) }
+    val motionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        motionAsked = true
+        if (granted) scope.launch { container.settings.update { it.copy(motionStart = true) } }
+    }
+    val linker = rememberCarLinker { refresh++ }
+
+    // Welcome, location, vehicle, start by motion (optional), running in the background.
     val steps = remember {
         listOf(
             Step(null, listOf(Phase(R.string.onboarding_welcome_title, R.string.onboarding_welcome_body, R.string.onboarding_start, null))),
@@ -104,6 +129,7 @@ fun OnboardingScreen() {
                 ),
             ),
             Step(HejjeIcons.Bluetooth, listOf(Phase(R.string.onboarding_car_title, R.string.onboarding_car_body, R.string.action_allow, HealthId.BLUETOOTH_PERMISSION))),
+            Step(HejjeIcons.Navigate, listOf(Phase(R.string.onboarding_motion_title, R.string.onboarding_motion_body, R.string.onboarding_motion_action, null))),
             Step(
                 HejjeIcons.Ok,
                 listOfNotNull(
@@ -111,6 +137,9 @@ fun OnboardingScreen() {
                         Phase(R.string.onboarding_notifications_title, R.string.onboarding_notifications_body, R.string.action_allow, HealthId.NOTIFICATIONS) { Health.notificationsOn(context) }
                     } else null,
                     Phase(R.string.onboarding_battery_title, R.string.onboarding_battery_body, R.string.onboarding_battery_action, HealthId.BATTERY) { Health.batteryExempt(context) },
+                    if (PhoneMaker.restricts()) {
+                        Phase(R.string.onboarding_maker_title, R.string.onboarding_maker_body, R.string.action_open, HealthId.MAKER) { makerOpened }
+                    } else null,
                 ),
             ),
         )
@@ -118,12 +147,18 @@ fun OnboardingScreen() {
     fun next() {
         if (index >= steps.size - 1) scope.launch { container.settings.update { it.copy(onboardingDone = true) } } else index++
     }
-    val fix = rememberFixer(onCar = {}) { refresh++ }
+    val fixer = rememberFixer(onCar = {}) { refresh++ }
+    val fix: (HealthId) -> Unit = { id ->
+        if (id == HealthId.MAKER) makerOpened = true
+        fixer(id)
+    }
     val step = steps[index.coerceIn(0, steps.size - 1)]
     val phase = remember(resume, refresh, index) { step.current() }
     val isCarStep = phase.fix == HealthId.BLUETOOTH_PERMISSION
+    val isMotionStep = phase.title == R.string.onboarding_motion_title
+    val motionOn = s.motionStart && MotionDetection.hasPermission(context)
     val hasBluetooth = remember(resume, refresh) { CarBluetooth.hasPermission(context) }
-    val stepDone = remember(resume, refresh, index) { !isCarStep && step.complete() }
+    val stepDone = remember(resume, refresh, index) { !isCarStep && phase.title != R.string.onboarding_motion_title && step.complete() }
     val last = index >= steps.size - 1
 
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 28.dp, vertical = 20.dp)) {
@@ -145,29 +180,45 @@ fun OnboardingScreen() {
                 Text(stringResource(ph.title), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
                 Spacer(Modifier.height(12.dp))
                 Text(stringResource(ph.body), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                if (ph.fix == HealthId.BLUETOOTH_PERMISSION && hasBluetooth) {
-                    Spacer(Modifier.height(16.dp))
-                    val devices = remember(resume, refresh) { CarBluetooth.paired(context) }
-                    if (devices.isEmpty()) {
-                        Text(stringResource(R.string.car_none_paired), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                    }
-                    devices.forEach { d ->
-                        val selected = Garage.of(s.vehicles, Vehicle.FIRST_ID).hasDevice(d.address)
-                        Row(
-                            Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) {
-                                scope.launch {
-                                    container.settings.update { st ->
-                                        st.withVehicle(Garage.of(st.vehicles, Vehicle.FIRST_ID).copy(devices = listOf(BtDevice(d.address, d.name))))
-                                    }
-                                }
-                            }.heightIn(min = 52.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected, null, colors = RadioButtonDefaults.colors(selectedColor = palette.accent))
-                            Spacer(Modifier.width(12.dp))
-                            Text(d.name, style = MaterialTheme.typography.bodyLarge)
+                if (ph.fix == HealthId.BLUETOOTH_PERMISSION) {
+                    val first = Garage.of(s.vehicles, Vehicle.FIRST_ID)
+                    Spacer(Modifier.height(20.dp))
+                    // What it is: the same four kinds as the Garage.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+                        VehicleKind.entries.forEach { k ->
+                            FilterChip(
+                                selected = first.kind == k,
+                                onClick = { scope.launch { container.settings.update { st -> st.withVehicle(Garage.of(st.vehicles, Vehicle.FIRST_ID).copy(kind = k)) } } },
+                                label = { Text(stringResource(k.labelRes)) },
+                                leadingIcon = { Icon(k.icon, null, Modifier.size(18.dp), tint = palette.accent) },
+                            )
                         }
                     }
+                    if (hasBluetooth) {
+                        Spacer(Modifier.height(12.dp))
+                        val devices = remember(resume, refresh) { CarBluetooth.paired(context) }
+                        if (devices.isEmpty()) {
+                            Text(stringResource(R.string.car_none_paired), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                        }
+                        fun choose(device: BtDevice?) {
+                            noBluetooth = device == null
+                            scope.launch {
+                                container.settings.update { st ->
+                                    st.withVehicle(Garage.of(st.vehicles, Vehicle.FIRST_ID).copy(devices = listOfNotNull(device)))
+                                }
+                            }
+                            // The companion link lets Android wake the app when the vehicle connects, even after it was closed.
+                            if (device != null && CarBluetooth.supportsLink(context) && !CarBluetooth.isLinked(context, device.address)) linker(device.address)
+                        }
+                        devices.forEach { d ->
+                            DeviceRow(first.hasDevice(d.address), d.name, palette.accent) { choose(BtDevice(d.address, d.name)) }
+                        }
+                        DeviceRow(noBluetooth && first.devices.isEmpty(), stringResource(R.string.onboarding_no_bluetooth), palette.accent) { choose(null) }
+                    }
+                }
+                if (ph.title == R.string.onboarding_motion_title && s.motionStart) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(stringResource(R.string.onboarding_motion_on), style = MaterialTheme.typography.bodyMedium, color = palette.accentText, textAlign = TextAlign.Center)
                 }
             }
         }
@@ -179,17 +230,29 @@ fun OnboardingScreen() {
                 }
             }
         }
-        val proceed = phase.fix == null || stepDone || (isCarStep && hasBluetooth)
+        val proceed = (phase.fix == null && !isMotionStep) || stepDone || (isCarStep && hasBluetooth) || (isMotionStep && (motionOn || motionAsked))
         Button(
-            onClick = { if (proceed) next() else phase.fix?.let(fix) },
+            onClick = {
+                when {
+                    proceed -> next()
+                    isMotionStep -> if (!MotionDetection.hasPermission(context)) {
+                        motionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                    } else {
+                        scope.launch { container.settings.update { it.copy(motionStart = true) } }
+                        motionAsked = true
+                    }
+                    else -> phase.fix?.let(fix)
+                }
+            },
             modifier = Modifier.fillMaxWidth().height(52.dp),
             colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
         ) {
             Text(
                 stringResource(
                     when {
+                        isMotionStep -> if (proceed) R.string.action_continue else phase.action
                         phase.fix == null -> phase.action
-                        isCarStep && hasBluetooth -> if (Garage.addresses(s.vehicles).isNotEmpty()) R.string.action_continue else R.string.onboarding_car_later
+                        isCarStep && hasBluetooth -> if (Garage.addresses(s.vehicles).isNotEmpty() || noBluetooth) R.string.action_continue else R.string.onboarding_car_later
                         stepDone -> if (last) R.string.onboarding_finish else R.string.action_continue
                         else -> phase.action
                     },
@@ -199,10 +262,22 @@ fun OnboardingScreen() {
         }
         if (!proceed) {
             TextButton(onClick = { next() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text(stringResource(R.string.onboarding_skip), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(if (isMotionStep) R.string.onboarding_not_now else R.string.onboarding_skip), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             Spacer(Modifier.height(48.dp))
         }
+    }
+}
+
+@Composable
+private fun DeviceRow(selected: Boolean, name: String, accent: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick).heightIn(min = 52.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected, null, colors = RadioButtonDefaults.colors(selectedColor = accent))
+        Spacer(Modifier.width(12.dp))
+        Text(name, style = MaterialTheme.typography.bodyLarge)
     }
 }

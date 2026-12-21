@@ -156,7 +156,9 @@ automatically when the phone connects to the car, with an ongoing notification",
 same video.
 
 Other permissions need no form: notifications, Bluetooth "nearby devices" (to see the car
-connect), companion device (to link the car), boot (to resume after a restart).
+connect), companion device (to link the car), boot (to resume after a restart), and Physical
+activity (`ACTIVITY_RECOGNITION`, only asked when "Start by motion" is turned on; used on the
+phone only). Data safety is unchanged: none of it is collected or shared.
 
 ## 5. Signing and your current install
 

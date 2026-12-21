@@ -202,6 +202,24 @@ class ScreensTest {
         rule.waitUntil(10_000) { runBlocking { app.container.trips.all().any { it.note == "Fuel at Hebbal" } } }
     }
 
+    @Test fun motionStartedTrip_saysWhatWasntRecorded() {
+        // A drive started by motion: recording began 700 m after where it was parked.
+        val segs = listOf(
+            com.canis.hejje.domain.DriveSim(t = System.currentTimeMillis() - 26 * 3_600_000L, lat = 12.97, lon = 77.75)
+                .drive(300, 14f).drive(200, 20f, turnPerSec = 0.3).drive(8, 0f, accel = 3f).segment(),
+        )
+        val r = segs.first().data.route
+        val gap = com.canis.hejje.domain.StartGap(r.lat[0] - 700.0 / 111_320, r.lon[0], com.canis.hejje.domain.StartGap.PARKED)
+        val withGap = segs.mapIndexed { i, s -> if (i == 0) Segment(s.start, s.end, com.canis.hejje.domain.SegmentData(s.data.route, s.data.profile, s.data.events, s.data.baro, s.data.obd, s.data.lean, gap)) else s }
+        runBlocking { app.container.trips.insertTrip("motion", withGap, "", "Whitefield, Bengaluru", "Marathahalli, Bengaluru", emptyList()) }
+        awaitTrips()
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Whitefield", substring = true))
+        rule.onAllNodesWithText("Whitefield", substring = true).onFirst().performClick()
+        await("Distance")
+        rule.onNodeWithText("wasn't recorded and isn't in these figures", substring = true).assertExists()
+        shot("detail-motion-gap")
+    }
+
     @Test fun tripDetail_showsStats_andEditsCanBeUndone() {
         awaitTrips()
         rule.onAllNodesWithText("Home → Indiranagar").onFirst().performClick()
@@ -638,8 +656,12 @@ class OnboardingTest {
         while (rule.onAllNodesWithText("This week").fetchSemanticsNodes().isEmpty() && guard++ < 12) {
             // The background-location notice Play reviews, shot so its wording can be checked.
             if (rule.onAllNodesWithText("Allow it all the time").fetchSemanticsNodes().isNotEmpty()) shot("onboarding-background")
-            val skip = listOf("Skip for now", "Choose later", "Continue", "Open the app").firstOrNull { rule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
-            rule.onNodeWithText(skip ?: break).performClick()
+            if (rule.onAllNodesWithText("Add your vehicle").fetchSemanticsNodes().isNotEmpty()) shot("onboarding-vehicle")
+            if (rule.onAllNodesWithText("Start by motion").fetchSemanticsNodes().isNotEmpty()) shot("onboarding-motion")
+            rule.mainClock.advanceTimeBy(600)
+            rule.waitForIdle()
+            val skip = listOf("Skip for now", "Not now", "Choose later", "Continue", "Open the app").firstOrNull { rule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
+            rule.onAllNodesWithText(skip ?: break).onFirst().performClick()
             rule.mainClock.advanceTimeBy(600)
             rule.waitForIdle()
         }

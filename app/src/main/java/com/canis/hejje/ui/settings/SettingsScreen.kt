@@ -148,8 +148,8 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                     ) { v ->
                         when {
                             !v -> set { it.copy(motionStart = false) }
-                            com.canis.hejje.recording.MotionDetection.hasPermission(context) -> set { it.copy(motionStart = true) }
-                            android.os.Build.VERSION.SDK_INT >= 29 -> activityPermission.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
+                            // Below Android 10 the permission is granted with the app, so this only asks on 10 and later.
+                            !com.canis.hejje.recording.MotionDetection.hasPermission(context) -> activityPermission.launch(android.Manifest.permission.ACTIVITY_RECOGNITION)
                             else -> set { it.copy(motionStart = true) }
                         }
                     }
