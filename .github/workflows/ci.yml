@@ -20,7 +20,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Ensure tool cache exists
+        run: mkdir -p "${RUNNER_TOOL_CACHE:-/opt/hostedtoolcache}"
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
