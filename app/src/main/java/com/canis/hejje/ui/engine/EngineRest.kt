@@ -47,6 +47,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.canis.hejje.R
 import com.canis.hejje.domain.Formatter
@@ -115,10 +116,13 @@ fun EngineRest(mood: Lane?, lines: List<String>, modifier: Modifier = Modifier, 
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth()) {
         // Past the end of the stats: room to breathe before meeting it.
-        Spacer(Modifier.height(140.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.height(120.dp))
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.surfaceContainerLow).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Box(
-                Modifier.width(112.dp).height(79.dp).onGloballyPositioned { c ->
+                Modifier.width(150.dp).height(106.dp).onGloballyPositioned { c ->
                     if (!awake && c.size.height > 0 && c.boundsInWindow().height >= c.size.height * .6f) awake = true
                 },
             ) {
@@ -131,20 +135,23 @@ fun EngineRest(mood: Lane?, lines: List<String>, modifier: Modifier = Modifier, 
                     colorFilter = faded(.7f),
                 )
             }
-            Column(Modifier.padding(start = 16.dp)) {
-                Text(stringResource(R.string.engine_title), style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-                if (mood != null) {
-                    Text(
-                        stringResource(R.string.engine_mostly, stringResource(mood.label()).lowercase()),
-                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.alpha(words),
-                    )
+            Text(
+                stringResource(R.string.engine_title), style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            if (mood != null) {
+                Text(
+                    stringResource(R.string.engine_mostly, stringResource(mood.label()).lowercase()),
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.alpha(words),
+                )
+            }
+            Column(Modifier.fillMaxWidth().padding(top = 16.dp).alpha(words), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                lines.forEach {
+                    Text(it, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface, textAlign = TextAlign.Justify, modifier = Modifier.fillMaxWidth())
                 }
             }
+            Box(Modifier.fillMaxWidth().padding(top = 24.dp).alpha(rest)) { below() }
         }
-        Column(Modifier.padding(top = 16.dp).alpha(words), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            lines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface) }
-        }
-        Box(Modifier.fillMaxWidth().padding(top = 24.dp).alpha(rest)) { below() }
     }
 }
 
@@ -225,11 +232,11 @@ fun MoodGraph(trip: EngineTrip, f: Formatter, onMoment: (EngineRun?) -> Unit) {
         if (p == null) {
             Text(
                 stringResource(R.string.engine_tap_hint), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(top = 12.dp),
+                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             )
         } else {
             Row(
-                Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainer)
+                Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(16.dp)).background(colors.surfaceContainerHigh)
                     .clickable { picked = null; onMoment(null) }.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
