@@ -1076,6 +1076,7 @@
     <string name="onboarding_maker_body">This phone can stop apps from starting on their own, which would miss drives. Tap Open and allow Hejje to auto-start or run in the background.</string>
     <!-- The engine, at rest: it speaks as "I", calmly, only from what the adapter read. Never "he" or "she" for the vehicle. -->
     <string name="engine_title">The engine</string>
+    <string name="engine_mostly">Mostly %1$s</string>
     <string name="engine_main_cruising">I cruised %1$s of this one. Steady is where I waste least.</string>
     <string name="engine_main_calm">I was calm for %1$s, steady and light. That is where I rest while working.</string>
     <string name="engine_main_idling">Mostly I waited: %1$s idling with the engine on, standing still.</string>

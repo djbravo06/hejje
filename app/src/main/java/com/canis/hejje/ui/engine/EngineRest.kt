@@ -47,7 +47,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.canis.hejje.R
 import com.canis.hejje.domain.Formatter
@@ -114,38 +113,38 @@ fun EngineRest(mood: Lane?, lines: List<String>, modifier: Modifier = Modifier, 
     val rest by animateFloatAsState(if (awake) 1f else 0f, tween(1000, delayMillis = 1800), label = "rest")
     val night = night()
     val colors = MaterialTheme.colorScheme
-    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.fillMaxWidth()) {
         // Past the end of the stats: room to breathe before meeting it.
         Spacer(Modifier.height(140.dp))
-        Box(Modifier.width(36.dp).height(1.dp).background(colors.outlineVariant))
-        Spacer(Modifier.height(28.dp))
-        Box(
-            Modifier.width(150.dp).height(106.dp).onGloballyPositioned { c ->
-                if (!awake && c.size.height > 0 && c.boundsInWindow().height >= c.size.height * .6f) awake = true
-            },
-        ) {
-            Image(
-                painterResource(face(null, night)), null, Modifier.matchParentSize().alpha(.42f * (1f - wake)),
-                colorFilter = faded(0f),
-            )
-            Image(
-                painterResource(face(mood, night)), null, Modifier.matchParentSize().alpha(.82f * wake),
-                colorFilter = faded(.7f),
-            )
-        }
-        Text(
-            stringResource(R.string.engine_title), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(top = 10.dp),
-        )
-        Column(Modifier.padding(top = 14.dp).alpha(words), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            lines.forEach {
-                Text(
-                    it, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface, textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.width(112.dp).height(79.dp).onGloballyPositioned { c ->
+                    if (!awake && c.size.height > 0 && c.boundsInWindow().height >= c.size.height * .6f) awake = true
+                },
+            ) {
+                Image(
+                    painterResource(face(null, night)), null, Modifier.matchParentSize().alpha(.42f * (1f - wake)),
+                    colorFilter = faded(0f),
+                )
+                Image(
+                    painterResource(face(mood, night)), null, Modifier.matchParentSize().alpha(.82f * wake),
+                    colorFilter = faded(.7f),
                 )
             }
+            Column(Modifier.padding(start = 16.dp)) {
+                Text(stringResource(R.string.engine_title), style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                if (mood != null) {
+                    Text(
+                        stringResource(R.string.engine_mostly, stringResource(mood.label()).lowercase()),
+                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.alpha(words),
+                    )
+                }
+            }
         }
-        Box(Modifier.padding(top = 24.dp).alpha(rest)) { below() }
+        Column(Modifier.padding(top = 16.dp).alpha(words), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            lines.forEach { Text(it, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface) }
+        }
+        Box(Modifier.fillMaxWidth().padding(top = 24.dp).alpha(rest)) { below() }
     }
 }
 
@@ -226,7 +225,7 @@ fun MoodGraph(trip: EngineTrip, f: Formatter, onMoment: (EngineRun?) -> Unit) {
         if (p == null) {
             Text(
                 stringResource(R.string.engine_tap_hint), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                modifier = Modifier.padding(top = 12.dp),
             )
         } else {
             Row(
