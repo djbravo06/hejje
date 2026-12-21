@@ -101,8 +101,8 @@ class EngineTest {
         val e = trip(seg)
         assertFalse(e.sawLabour)
         val lines = EngineVoice.trip(context, e, f)
-        assertTrue(lines.none { it.contains("never laboured") || it.contains("laboured 2") })
-        assertTrue(lines.last().contains("can't say when I laboured"))
+        assertTrue(lines.none { it.contains("Never laboured") || it.contains("Laboured 2") })
+        assertTrue(lines.last().contains("labouring can't be told"))
     }
 
     @Test fun withoutTheAdapter_theEngineSaysNothing() {
@@ -111,15 +111,15 @@ class EngineTest {
         assertNull(EngineTrip.of(listOf(bare), ObdStats.compute(listOf(bare)), 0))
     }
 
-    @Test fun itSpeaksAsI_neverHeOrShe_andOnlyFromTheReadings() {
+    @Test fun itUsesNoPronouns_andSpeaksOnlyFromTheReadings() {
         val e = trip(drive())
         val lines = EngineVoice.trip(context, e, f)
         val period = EngineVoice.period(context, EnginePeriod.of(listOf(e))!!, EnginePeriod.of(listOf(trip(drive(false)))), f)
         for (l in lines + period) {
             val words = l.lowercase().split(Regex("[^a-z']+"))
-            for (w in listOf("he", "she", "her", "him", "his", "hers")) assertFalse("$w in: $l", w in words)
+            for (w in listOf("i", "me", "my", "you", "your", "he", "she", "her", "him", "his", "hers", "they", "it", "its")) assertFalse("$w in: $l", w in words)
         }
-        assertTrue(lines.any { it.contains("laboured 2 times") })
+        assertTrue(lines.any { it.contains("Laboured 2 times") })
         assertTrue(lines.any { it.startsWith("A cold start at 40 °C") })
         // RPM is said in whole hundreds, rounded so "under" stays true.
         assertTrue(lines.none { Regex("[0-9],[0-9]{2}[1-9] rpm").containsMatchIn(it) })

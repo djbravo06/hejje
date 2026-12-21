@@ -39,9 +39,9 @@ class EnginePeriod(
 }
 
 /**
- * The engine's words. It speaks as "I", calmly and politely, and says only what the adapter read:
- * every number comes from the readings, and where it could not see, it says so or stays quiet. It
- * never calls the vehicle he or she.
+ * The engine's words: calm observations with no pronouns at all (no I, you, he or she), saying only
+ * what the adapter read. Every number comes from the readings; where nothing could be seen, the
+ * words say so or stay quiet.
  */
 object EngineVoice {
     /** Under this, a drive is too short to say much about. */

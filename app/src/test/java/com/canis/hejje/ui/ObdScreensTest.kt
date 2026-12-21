@@ -152,8 +152,8 @@ class ObdScreensTest {
         awaitTrips()
         rule.onNodeWithText("Insights").performClick()
         await("Per trip")
-        scrollTo("I rode along on one drive.")
-        await("I rode along")
+        scrollTo("Rode along on one drive.")
+        await("Rode along")
         shot("$name-insights")
     }
 

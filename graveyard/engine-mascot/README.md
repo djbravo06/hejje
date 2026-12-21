@@ -36,9 +36,9 @@ after scrolling past everything else, and only for drives the OBD adapter saw. H
 there, faded and still, and opens his eyes when you reach him, to the mood he had most on
 that drive. He never moves.
 
-He says a few calm lines, as "I", only from what the adapter read: how long he cruised or
-waited, when he laboured (only when the car reports load), how a cold start went, a
-warning light or heat. Where he couldn't see, he says so. Tap his mood graph to see a
+His words are a few calm observations, with no "I" or "you" in them, only from what the
+adapter read: time cruising or waiting, labouring (only when the car reports load), how a
+cold start went, a warning light or heat. Where nothing could be seen, they say so. Tap his mood graph to see a
 moment and where it happened. His mood rules came back into the app as
 `app/src/main/java/com/canis/hejje/engine/`; his portraits as `engine_*.png`. Settings ›
 Display › The engine lets him rest unseen.
