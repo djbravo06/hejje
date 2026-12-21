@@ -122,7 +122,7 @@ class EngineTest {
         assertTrue(lines.any { it.contains("Laboured 2 times") })
         assertTrue(lines.any { it.startsWith("A cold start at 40 °C") })
         // RPM is said in whole hundreds, rounded so "under" stays true.
-        assertTrue(lines.none { Regex("[0-9],[0-9]{2}[1-9] rpm").containsMatchIn(it) })
+        assertTrue(lines.none { Regex("[0-9],[0-9]{2}[1-9][\\s\\u00A0]rpm").containsMatchIn(it) })
         // No warning, no heat: it says neither.
         assertTrue(lines.none { it.contains("warning", ignoreCase = true) || it.contains("hot", ignoreCase = true) })
     }

@@ -54,6 +54,9 @@ object EngineVoice {
     private fun up(rpm: Float) = kotlin.math.ceil(rpm / 100f) * 100f
     private fun down(rpm: Float) = kotlin.math.floor(rpm / 100f) * 100f
 
+    /** A figure and its unit kept on one line ("2,700 rpm", never "2,700 / rpm"). */
+    private fun rpm(v: Float) = ObdFormat.rpm(v).replace(' ', '\u00A0')
+
     fun trip(c: Context, e: EngineTrip, f: Formatter): List<String> {
         val out = ArrayList<String>()
         val main = e.main
@@ -83,8 +86,8 @@ object EngineVoice {
             out += when {
                 e.warmUpMs == null -> c.getString(R.string.engine_cold_never_warm, start)
                 e.coldRpmMax == null -> c.getString(R.string.engine_cold_start, start, f.duration(e.warmUpMs))
-                e.coldRpmMax <= GENTLE_COLD_RPM -> c.getString(R.string.engine_cold_gentle, start, f.duration(e.warmUpMs), ObdFormat.rpm(up(e.coldRpmMax)))
-                else -> c.getString(R.string.engine_cold_hard, start, f.duration(e.warmUpMs), ObdFormat.rpm(down(e.coldRpmMax)))
+                e.coldRpmMax <= GENTLE_COLD_RPM -> c.getString(R.string.engine_cold_gentle, start, f.duration(e.warmUpMs), rpm(up(e.coldRpmMax)))
+                else -> c.getString(R.string.engine_cold_hard, start, f.duration(e.warmUpMs), rpm(down(e.coldRpmMax)))
             }
         }
         e.coolantMax?.takeIf { it > EngineMood.HOT_C }?.let { out += c.getString(R.string.engine_hot, ObdFormat.temp(it)) }
