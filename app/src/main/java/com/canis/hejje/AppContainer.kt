@@ -46,6 +46,9 @@ class AppContainer(val app: Application) {
         .cache(Cache(File(app.cacheDir, "http"), 5L * 1024 * 1024))
         .build()
 
+    /** Road map tiles for putting trips on the roads. */
+    val roadTiles = com.canis.hejje.data.RoadTiles(http.newBuilder().cache(null).build(), File(app.filesDir, "road-tiles"))
+
     val places = PlaceRepository(db.places(), http, trips, settings, java.io.File(app.filesDir, "via-names.json"))
     val backup = BackupManager(app, db, trips, settings)
     val github by lazy { com.canis.hejje.data.GithubBackup(app, http, backup, notifier = notifier) }
@@ -105,5 +108,8 @@ class AppContainer(val app: Application) {
 
     fun scheduleWork() {
         runCatching { Work.schedule(app, settings.current.backupEvery) }
+        // New and edited trips are put on the roads; older ones too, once.
+        trips.afterEdit = { com.canis.hejje.work.RoadWorker.enqueue(app) }
+        com.canis.hejje.work.RoadWorker.enqueue(app, delaySec = 30)
     }
 }

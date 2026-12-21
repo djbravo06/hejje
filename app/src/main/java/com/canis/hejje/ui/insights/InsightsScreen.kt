@@ -194,7 +194,10 @@ fun FoundRow.title(): String = when {
     else -> stringResource(R.string.segment_untitled, number)
 }
 
-class InsightsViewModel(container: AppContainer) : ViewModel() {
+class InsightsViewModel(private val container: AppContainer) : ViewModel() {
+    /** The one-time note that distances now follow the roads has been read. */
+    fun roadsNoteSeen() { viewModelScope.launch { container.settings.update { it.copy(roadsNote = 2) } } }
+
     /** RPM bands of each trip that has OBD data, worked out from its stored segments once. */
     private val rpm = MutableStateFlow<Map<Long, TripRpm>>(emptyMap())
 
@@ -321,6 +324,20 @@ fun InsightsScreen(onTrip: (Long) -> Unit, onNewSegment: () -> Unit = {}, onSegm
                     onBack = { haptics.tick(); back++; open = null },
                     onForward = { haptics.tick(); back--; open = null },
                 )
+            }
+            if (state.settings.roadsNote == 1 && state.settings.followRoads) item(key = "roads-note") {
+                Row(
+                    Modifier.padding(horizontal = ScreenPadding).padding(bottom = 8.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.insights_roads_note), Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    IconButton(onClick = { haptics.tick(); vm.roadsNoteSeen() }) {
+                        Icon(HejjeIcons.Close, stringResource(R.string.action_dismiss))
+                    }
+                }
             }
             item(key = "overview") {
                 Column(Modifier.padding(horizontal = ScreenPadding)) {

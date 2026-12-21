@@ -50,6 +50,38 @@ class TripRepository(
         dao.segments(tripId).map(Codec::toSegment)
     }
 
+    /** The trip's segments as the GPS recorded them (for cutting: the road line is worked out again after). */
+    private suspend fun gpsSegments(tripId: Long): List<Segment> = segments(tripId).map(com.canis.hejje.domain.roads.RoadSnap::gps)
+
+    /** Called after a trip's segments change, to match them to the roads again. */
+    var afterEdit: (() -> Unit)? = null
+
+    /**
+     * Replaces a trip's segments with ones put on (or taken off) the roads; its stats are worked
+     * out again. Notes, tags, places and vehicle stay. False when the trip changed meanwhile.
+     */
+    suspend fun replaceSegments(id: Long, segments: List<Segment>): Boolean {
+        val before = bundle(id) ?: return false
+        if (before.segments.size != segments.size || before.segments.zip(segments).any { (a, b) -> a.startTime != b.start || a.endTime != b.end }) return false
+        save(before.trip, before.trip.uuid, segments)
+        dao.trip(id)?.let { dao.update(it.copy(startPlace = before.trip.startPlace, endPlace = before.trip.endPlace)) }
+        return true
+    }
+
+    /** Ids of the trips with a segment not yet matched to the roads (newest first). */
+    suspend fun needingRoads(): List<Long> = withContext(Dispatchers.Default) {
+        dao.allSegments().groupBy { it.tripId }
+            .filter { (_, rows) -> rows.any { com.canis.hejje.domain.roads.RoadSnap.needs(Codec.toSegment(it)) } }
+            .keys.sortedDescending()
+    }
+
+    /** Ids of the trips with a segment on the roads. */
+    suspend fun onRoads(): List<Long> = withContext(Dispatchers.Default) {
+        dao.allSegments().groupBy { it.tripId }
+            .filter { (_, rows) -> rows.any { Codec.toSegment(it).data.roads?.gpsRoute != null } }
+            .keys.sortedDescending()
+    }
+
     /** Every trip's recorded pieces, newest trip first (for measuring stretches). */
     suspend fun tracks(): List<TripTrack> = withContext(Dispatchers.Default) {
         dao.allSegments().groupBy { it.tripId }
@@ -194,16 +226,17 @@ class TripRepository(
 
     suspend fun trim(id: Long, newStart: Long, newEnd: Long): Undo? {
         val before = bundle(id) ?: return null
-        val kept = TripEditor.trim(segments(id), newStart, newEnd)
+        val kept = TripEditor.trim(gpsSegments(id), newStart, newEnd)
         if (kept.isEmpty()) return null
         save(before.trip, before.trip.uuid, kept)
+        afterEdit?.invoke()
         return Undo(listOf(before))
     }
 
     /** Splits a trip in two at [at]. The second part becomes a new trip with the same tags. */
     suspend fun split(id: Long, at: Long): Undo? {
         val before = bundle(id) ?: return null
-        val (a, b) = TripEditor.split(segments(id), at)
+        val (a, b) = TripEditor.split(gpsSegments(id), at)
         if (a.isEmpty() || b.isEmpty()) return null
         // All or nothing: a split cut short must not leave the first half saved and the second lost.
         val newId = db.withTransaction {
@@ -212,6 +245,7 @@ class TripRepository(
                 before.tagIds.forEach { dao.addTripTag(TripTagEntity(id, it)) }
             }
         }
+        afterEdit?.invoke()
         return Undo(listOf(before), listOf(newId))
     }
 

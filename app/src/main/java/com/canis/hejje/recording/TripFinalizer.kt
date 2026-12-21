@@ -19,6 +19,7 @@ import com.canis.hejje.domain.ProcessorConfig
 import com.canis.hejje.domain.StatsCalculator
 import com.canis.hejje.domain.TripProcessor
 import com.canis.hejje.work.PlaceWorker
+import com.canis.hejje.work.RoadWorker
 import com.canis.hejje.work.SummaryWorker
 import com.canis.hejje.widget.HejjeWidget
 import kotlinx.coroutines.Dispatchers
@@ -100,6 +101,7 @@ class TripFinalizer(
             }
             SummaryWorker.schedule(context, tripId, s)
             PlaceWorker.enqueue(context)
+            RoadWorker.enqueue(context)
         }
         HejjeWidget.refresh(context)
         tripId

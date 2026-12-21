@@ -14,6 +14,7 @@
     <string name="action_back">Back</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_clear">Clear</string>
+    <string name="action_dismiss">Dismiss</string>
     <string name="action_continue">Continue</string>
     <string name="action_delete">Delete</string>
     <string name="action_fix">Fix</string>
@@ -464,6 +465,9 @@
     <string name="settings_theme_system">Same as phone</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
+    <string name="settings_follow_roads">Follow roads</string>
+    <string name="settings_follow_roads_summary">Trip lines follow the roads and distances are measured along them. Off shows the GPS line and distance.</string>
+    <string name="insights_roads_note">Distances now follow the roads, so totals may differ a little from before.</string>
     <string name="settings_route_speed">Colour routes by speed</string>
     <string name="settings_route_speed_summary">Off shows routes in a single colour</string>
     <string name="settings_fuel_auto">Auto-adjust fuel colours</string>

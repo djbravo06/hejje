@@ -107,7 +107,22 @@ class SegmentData(
     val lean: Float? = null,
     /** Recording began after the drive set off (started by motion): what was not recorded. Null: it began at the start. */
     val startGap: StartGap? = null,
-)
+    /**
+     * The route and distances follow the roads ([com.canis.hejje.domain.roads.RoadSnap]): what the
+     * GPS recorded is kept here. Null: not matched to the roads (yet).
+     */
+    val roads: RoadFit? = null,
+) {
+    fun copy(route: Route = this.route, profile: Profile = this.profile, roads: RoadFit? = this.roads) =
+        SegmentData(route, profile, events, baro, obd, lean, startGap, roads)
+}
+
+/**
+ * How a segment was matched to the roads: algorithm [ver], the share of its distance on roads,
+ * and the GPS route and per-window distances it had before (null: unchanged by the matching).
+ */
+@Serializable
+class RoadFit(val ver: Int, val share: Float, val gpsRoute: Route? = null, val gpsDist: FloatArray? = null)
 
 /** One continuous recording (Bluetooth connect to disconnect). Times are epoch milliseconds. */
 class Segment(val start: Long, val end: Long, val data: SegmentData) {

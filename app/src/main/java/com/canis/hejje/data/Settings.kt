@@ -100,6 +100,14 @@ data class SettingsData(
     val car3d: Boolean = true,
     /** Places left off the car map (their ids). */
     val carHiddenPlaces: Set<Long> = emptySet(),
+    /** The car map's tilt, degrees (0 flat), as the driver left it. */
+    val carTilt: Float = 50f,
+    /** Spoken directions while following an old trip. */
+    val carVoice: Boolean = true,
+    /** Trip lines follow the roads (and distances are measured along them); off: raw GPS. */
+    val followRoads: Boolean = true,
+    /** The one-time Insights note that distances now follow the roads: 0 not needed, 1 show, 2 seen. */
+    val roadsNote: Int = 0,
     /** Wheel speed correction learned from GPS, and from how many readings. */
     val obdScale: Float = 1f,
     val obdScaleCount: Int = 0,
@@ -250,6 +258,10 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val car3d = booleanPreferencesKey("car3d")
         val carZoom = floatPreferencesKey("carZoom")
         val carHiddenPlaces = stringSetPreferencesKey("carHiddenPlaces")
+        val carTilt = floatPreferencesKey("carTilt")
+        val carVoice = booleanPreferencesKey("carVoice")
+        val followRoads = booleanPreferencesKey("followRoads")
+        val roadsNote = intPreferencesKey("roadsNote")
         val obdScale = floatPreferencesKey("obdScale")
         val obdScaleCount = intPreferencesKey("obdScaleCount")
         val vehicles = stringPreferencesKey("vehicles")
@@ -293,6 +305,8 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             fuelType = p[K.fuelType] ?: d.fuelType, engineCc = p[K.engineCc] ?: d.engineCc, cylinders = p[K.cylinders] ?: d.cylinders, maxRpm = p[K.maxRpm] ?: d.maxRpm,
             carSkin = p[K.carSkin] ?: d.carSkin, carNorthUp = p[K.carNorthUp] ?: d.carNorthUp, car3d = p[K.car3d] ?: d.car3d, carZoom = p[K.carZoom] ?: d.carZoom,
             carHiddenPlaces = p[K.carHiddenPlaces]?.mapNotNull(String::toLongOrNull)?.toSet() ?: emptySet(),
+            carTilt = p[K.carTilt] ?: d.carTilt, carVoice = p[K.carVoice] ?: d.carVoice,
+            followRoads = p[K.followRoads] ?: d.followRoads, roadsNote = p[K.roadsNote] ?: d.roadsNote,
             obdScale = p[K.obdScale] ?: d.obdScale, obdScaleCount = p[K.obdScaleCount] ?: 0,
             vehiclesJson = p[K.vehicles], lastVehicleId = p[K.lastVehicleId] ?: d.lastVehicleId, obdAdaptersJson = p[K.obdAdapters],
         )
@@ -316,6 +330,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         set(K.fuelType, s.fuelType); set(K.engineCc, s.engineCc); set(K.cylinders, s.cylinders); set(K.maxRpm, s.maxRpm); set(K.obdScale, s.obdScale); set(K.obdScaleCount, s.obdScaleCount)
         set(K.carSkin, s.carSkin); set(K.carNorthUp, s.carNorthUp); set(K.car3d, s.car3d); set(K.carZoom, s.carZoom)
         set(K.carHiddenPlaces, s.carHiddenPlaces.takeIf { it.isNotEmpty() }?.map(Long::toString)?.toSet())
+        set(K.carTilt, s.carTilt); set(K.carVoice, s.carVoice); set(K.followRoads, s.followRoads); set(K.roadsNote, s.roadsNote)
         set(K.vehicles, s.vehiclesJson); set(K.lastVehicleId, s.lastVehicleId); set(K.obdAdapters, s.obdAdaptersJson)
     }
 
