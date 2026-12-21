@@ -49,6 +49,8 @@ data class SettingsData(
     /** The folder backup: [BackupEvery.DAILY], [BackupEvery.WEEKLY], [BackupEvery.MONTHLY] or [BackupEvery.MANUAL]. */
     val backupEvery: Int = BackupEvery.WEEKLY,
     val zonesInApp: Boolean = false,
+    /** The engine rests at the end of trip pages and Insights (OBD drives only). */
+    val showEngine: Boolean = true,
     val routeBySpeed: Boolean = true,
     /** Colour trip routes by fuel economy (trips with OBD fuel figures); wins over [routeBySpeed]. */
     val routeByFuel: Boolean = false,
@@ -226,6 +228,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         val backupKeep = intPreferencesKey("backupKeep")
         val backupEvery = intPreferencesKey("backupEvery")
         val zonesInApp = booleanPreferencesKey("zonesInApp")
+        val showEngine = booleanPreferencesKey("showEngine")
         val routeBySpeed = booleanPreferencesKey("routeBySpeed")
         val routeByFuel = booleanPreferencesKey("routeByFuel")
         val fuelLearned = booleanPreferencesKey("fuelLearned")
@@ -289,6 +292,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             backupUri = p[K.backupUri], lastBackup = p[K.lastBackup] ?: 0,
             backupKeep = p[K.backupKeep] ?: d.backupKeep, backupEvery = p[K.backupEvery] ?: d.backupEvery,
             zonesInApp = p[K.zonesInApp] ?: d.zonesInApp,
+            showEngine = p[K.showEngine] ?: d.showEngine,
             routeBySpeed = p[K.routeBySpeed] ?: d.routeBySpeed,
             routeByFuel = p[K.routeByFuel] ?: d.routeByFuel,
             fuelLearned = p[K.fuelLearned] ?: d.fuelLearned,
@@ -321,6 +325,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         set(K.locationPrompts, s.locationPrompts)
         set(K.theme, s.theme); set(K.backupUri, s.backupUri); set(K.lastBackup, s.lastBackup); set(K.backupKeep, s.backupKeep); set(K.backupEvery, s.backupEvery)
         set(K.zonesInApp, s.zonesInApp)
+        set(K.showEngine, s.showEngine)
         set(K.routeBySpeed, s.routeBySpeed); set(K.routeByFuel, s.routeByFuel); set(K.fuelLearned, s.fuelLearned); set(K.fuelGreen, s.fuelGreen); set(K.fuelRed, s.fuelRed); set(K.onboardingDone, s.onboardingDone); set(K.lastAutoStart, s.lastAutoStart)
         set(K.lastProblem, s.lastProblem); set(K.lastProblemAt, s.lastProblemAt)
         set(K.parkedLat, s.parkedLat); set(K.parkedLon, s.parkedLon); set(K.parkedAt, s.parkedAt)
@@ -360,6 +365,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
         "widgetLastTrip" to s.widgetLastTrip.toString(), "theme" to s.theme.toString(),
         "locationPrompts" to s.locationPrompts.toString(),
         "zonesInApp" to s.zonesInApp.toString(),
+        "showEngine" to s.showEngine.toString(),
         "routeBySpeed" to s.routeBySpeed.toString(), "routeByFuel" to s.routeByFuel.toString(), "fuelLearned" to s.fuelLearned.toString(),
         "fuelGreen" to s.fuelGreen.toString(), "fuelRed" to s.fuelRed.toString(), "backupKeep" to s.backupKeep.toString(),
         "backupEvery" to s.backupEvery.toString(),
@@ -378,6 +384,7 @@ class SettingsStore(context: Context, scope: CoroutineScope) {
             widgetLastTrip = b("widgetLastTrip", s.widgetLastTrip), theme = i("theme", s.theme),
             locationPrompts = b("locationPrompts", s.locationPrompts),
             zonesInApp = b("zonesInApp", s.zonesInApp),
+            showEngine = b("showEngine", s.showEngine),
             routeBySpeed = b("routeBySpeed", s.routeBySpeed), routeByFuel = b("routeByFuel", s.routeByFuel), fuelLearned = b("fuelLearned", s.fuelLearned),
             fuelGreen = i("fuelGreen", s.fuelGreen), fuelRed = i("fuelRed", s.fuelRed), backupKeep = i("backupKeep", s.backupKeep),
             backupEvery = i("backupEvery", s.backupEvery),

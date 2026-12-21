@@ -1074,4 +1074,77 @@
     <string name="onboarding_not_now">Not now</string>
     <string name="onboarding_maker_title">Allow auto-start</string>
     <string name="onboarding_maker_body">This phone can stop apps from starting on their own, which would miss drives. Tap Open and allow Hejje to auto-start or run in the background.</string>
+    <!-- The engine, at rest: it speaks as "I", calmly, only from what the adapter read. Never "he" or "she" for the vehicle. -->
+    <string name="engine_title">The engine</string>
+    <string name="engine_main_cruising">I cruised %1$s of this one. Steady is where I waste least.</string>
+    <string name="engine_main_calm">I was calm for %1$s, steady and light. That is where I rest while working.</string>
+    <string name="engine_main_idling">Mostly I waited: %1$s idling with the engine on, standing still.</string>
+    <string name="engine_main_pushing">You asked a lot of me on this one: %1$s working hard.</string>
+    <string name="engine_main_cold">I never got warm on this one. Short drives are hard on a cold engine.</string>
+    <string name="engine_main_labouring">I laboured for %1$s, most of this drive. A lower gear asks less of me.</string>
+    <string name="engine_main_other">This one was not easy for me. The lines below say why.</string>
+    <string name="engine_main_short">A short one. I barely woke.</string>
+    <plurals name="engine_lugged">
+        <item quantity="one">I laboured once, %2$s, below 1,400 rpm under a heavy load. A lower gear there asks less of me.</item>
+        <item quantity="other">I laboured %1$d times, %2$s in all, below 1,400 rpm under a heavy load. A lower gear there asks less of me.</item>
+    </plurals>
+    <string name="engine_never_lugged">I never laboured. Thank you for the right gears.</string>
+    <string name="engine_cold_start">A cold start at %1$s. I was warm in %2$s.</string>
+    <string name="engine_cold_gentle">A cold start at %1$s. I was warm in %2$s, and you kept me under %3$s until then. That matters most.</string>
+    <string name="engine_cold_hard">A cold start at %1$s. I reached %3$s before I was warm, in %2$s. Cold oil is slow; the first minutes are where I wear most.</string>
+    <string name="engine_cold_never_warm">A cold start at %1$s, and I never reached 70 °C.</string>
+    <string name="engine_hot">I ran hot: %1$s at most. Please have the cooling looked at.</string>
+    <string name="engine_warning_codes">My warning light was on (%1$s). Only a scan can tell what it means.</string>
+    <string name="engine_warning">My warning light was on. Only a scan can tell why.</string>
+    <string name="engine_idled">I idled %1$s with the engine on. Standing still burns fuel too.</string>
+    <string name="engine_rough_diary">I kept only a rough diary of this drive, so I can\'t say when I was calm or labouring.</string>
+    <string name="engine_no_load">The adapter doesn\'t tell me my load, so I can\'t say when I laboured.</string>
+    <string name="engine_rough_diary_period">Some of these drives I kept only a rough diary of, so labouring isn\'t counted.</string>
+    <plurals name="engine_period_drives">
+        <item quantity="one">I rode along on one drive.</item>
+        <item quantity="other">I rode along on %1$d drives.</item>
+    </plurals>
+    <string name="engine_period_cruise">I cruised %1$d%% of the time.</string>
+    <string name="engine_period_cruise_up">I cruised %1$d%% of the time, up from %2$d%%. Patience is becoming a habit.</string>
+    <string name="engine_period_cruise_down">I cruised %1$d%% of the time, down from %2$d%%.</string>
+    <string name="engine_period_cruise_same">I cruised %1$d%% of the time, as before.</string>
+    <string name="engine_period_never_lugged">I never laboured. Thank you.</string>
+    <plurals name="engine_period_lugged">
+        <item quantity="one">I laboured once.</item>
+        <item quantity="other">I laboured %1$d times.</item>
+    </plurals>
+    <plurals name="engine_period_lugged_down">
+        <item quantity="one">I laboured once, down from %2$d. You listen better now.</item>
+        <item quantity="other">I laboured %1$d times, down from %2$d. You listen better now.</item>
+    </plurals>
+    <plurals name="engine_period_lugged_up">
+        <item quantity="one">I laboured once, up from %2$d.</item>
+        <item quantity="other">I laboured %1$d times, up from %2$d. A lower gear on climbs helps.</item>
+    </plurals>
+    <plurals name="engine_period_lugged_same">
+        <item quantity="one">I laboured once, as before.</item>
+        <item quantity="other">I laboured %1$d times, as before.</item>
+    </plurals>
+    <plurals name="engine_period_cold">
+        <item quantity="one">One cold start. The first minutes are where I wear most.</item>
+        <item quantity="other">%1$d cold starts. The first minutes are where I wear most.</item>
+    </plurals>
+    <plurals name="engine_period_warning">
+        <item quantity="one">My warning light was on during one drive. Only a scan can tell why.</item>
+        <item quantity="other">My warning light was on during %1$d drives. Only a scan can tell why.</item>
+    </plurals>
+    <string name="engine_lane_cruising">Cruising</string>
+    <string name="engine_lane_calm">Calm</string>
+    <string name="engine_lane_pushing">Pushing</string>
+    <string name="engine_lane_labouring">Labouring</string>
+    <string name="engine_lane_idling">Idling</string>
+    <string name="engine_lane_cold">Cold</string>
+    <string name="engine_lane_hot">Hot</string>
+    <string name="engine_lane_warning">Warning</string>
+    <string name="engine_moment">%1$s–%2$s · %3$s</string>
+    <string name="engine_tap_hint">Tap a mood to see the moment</string>
+    <string name="engine_period_now">Now</string>
+    <string name="engine_period_before">Before</string>
+    <string name="settings_engine">The engine</string>
+    <string name="settings_engine_summary">Rests at the end of trip pages and Insights when the OBD adapter was on</string>
 </resources>

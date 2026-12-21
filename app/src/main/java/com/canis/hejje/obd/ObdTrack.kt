@@ -76,8 +76,20 @@ class ObdTrack(
     val hasFuel: Boolean = false,
     val mil: Boolean = false,
     val codes: List<String> = emptyList(),
+    /**
+     * The engine's mood most of each window ([com.canis.hejje.engine.Lane] ordinal, -1 none), worked
+     * out from every reading as the trip was saved. Empty for trips saved before 1.36.0.
+     */
+    val lane: ByteArray = ByteArray(0),
+    /** Ms in each window the engine was labouring (a gear too high). Empty before 1.36.0. */
+    val lugMs: IntArray = IntArray(0),
+    /** The car reported engine load, without which labouring can't be told. */
+    val hasLoad: Boolean = false,
 ) {
     val size: Int get() = covered.size
+
+    /** The engine's moods were kept for every window. */
+    val hasMoods: Boolean get() = lane.size == size && lugMs.size == size && size > 0
 
     fun slice(from: Int, to: Int): ObdTrack = ObdTrack(
         covered.copyOfRange(from, to), rpm.copyOfRange(from, to), rpmMax.copyOfRange(from, to), rpmMoving.copyOfRange(from, to),
@@ -86,6 +98,9 @@ class ObdTrack(
         if (from == 0) coolantStart else coolant.drop(from).firstOrNull { !it.isNaN() } ?: Float.NaN,
         if (from == 0) voltStart else volts.drop(from).firstOrNull { !it.isNaN() } ?: Float.NaN,
         fuelUnit, hasFuel, mil, codes,
+        if (hasMoods) lane.copyOfRange(from, to) else ByteArray(0),
+        if (hasMoods) lugMs.copyOfRange(from, to) else IntArray(0),
+        hasLoad,
     )
 
     /**
@@ -111,7 +126,7 @@ class ObdTrack(
         /** Builds the track from samples recorded between [start] and the profile's windows. */
         fun build(
             samples: List<ObdSample>, start: Long, stepMs: Int, windows: Int, fuel: FuelType, engineCc: Int, health: ObdHealth?,
-            rpmLimit: Float = RpmLimit.UNSET,
+            rpmLimit: Float = RpmLimit.UNSET, maxRpm: Int = 0,
         ): ObdTrack? {
             val pts = samples.filter { it.t >= start && it.t < start + stepMs.toLong() * windows }.sortedBy { it.t }
                 .map { if (it.rpm > rpmLimit) it.copy(rpm = Float.NaN) else it }
@@ -130,11 +145,30 @@ class ObdTrack(
             val speedSum = DoubleArray(windows)
             val speedMs = IntArray(windows)
             var hasFuel = false
+            // The engine's moods, by the rules it lived by on the car screen.
+            val lanes = com.canis.hejje.engine.Lane.entries.size
+            val laneMs = IntArray(windows * lanes)
+            val lugMs = IntArray(windows)
+            val feel = com.canis.hejje.engine.EngineMood()
+            var lastSpeed = Float.NaN
+            var lastSpeedT = 0L
             for (i in 0 until pts.size - 1) {
                 val a = pts[i]
                 val dt = (pts[i + 1].t - a.t).toInt()
+                var rate = Float.NaN
+                if (!a.speed.isNaN()) {
+                    if (!lastSpeed.isNaN() && a.t - lastSpeedT in 1..MAX_GAP_MS) rate = (a.speed - lastSpeed) / ((a.t - lastSpeedT) / 1000f)
+                    lastSpeed = a.speed
+                    lastSpeedT = a.t
+                }
+                feel.update(
+                    (a.t - start) / 1000f,
+                    com.canis.hejje.engine.MoodReadings(a.rpm, a.throttle, a.load, a.coolant, a.speed, false, maxRpm, rate, a.volts),
+                )
                 if (dt <= 0 || dt > MAX_GAP_MS) continue
                 val w = ((a.t - start) / stepMs).toInt().coerceIn(0, windows - 1)
+                com.canis.hejje.engine.Lane.of(feel.mood)?.let { laneMs[w * lanes + it.ordinal] += dt }
+                if (feel.mood == com.canis.hejje.engine.Mood.LUG) lugMs[w] += dt
                 covered[w] += dt
                 val on = !a.rpm.isNaN() && a.rpm >= ObdFuel.ENGINE_ON_RPM
                 val moving = !a.speed.isNaN() && a.speed >= MOVING_KMH
@@ -168,6 +202,14 @@ class ObdTrack(
                 pts.firstOrNull { !it.coolant.isNaN() }?.coolant ?: Float.NaN,
                 pts.firstOrNull { !it.volts.isNaN() }?.volts ?: Float.NaN,
                 fuel.unit, hasFuel, health?.mil ?: false, health?.codes.orEmpty(),
+                ByteArray(windows) { w ->
+                    var best = -1
+                    var most = 0
+                    for (l in 0 until lanes) if (laneMs[w * lanes + l] > most) { most = laneMs[w * lanes + l]; best = l }
+                    best.toByte()
+                },
+                lugMs,
+                pts.any { !it.load.isNaN() },
             )
         }
 

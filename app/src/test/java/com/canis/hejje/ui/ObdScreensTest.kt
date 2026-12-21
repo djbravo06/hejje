@@ -137,6 +137,26 @@ class ObdScreensTest {
         shot("obd-detail-2")
     }
 
+    @Test fun theEngine_restsAtTheEndOfTheTripPage_andOfInsights() = engine("engine")
+
+    @Test @Config(qualifiers = "+night") fun theEngine_atNight() = engine("engine-dark")
+
+    private fun engine(name: String) {
+        awaitTrips()
+        rule.onAllNodesWithText("Home → Indiranagar").onFirst().performClick()
+        await("Distance")
+        scrollTo("Tap a mood to see the moment")
+        await("The engine")
+        shot("$name-trip")
+        back()
+        awaitTrips()
+        rule.onNodeWithText("Insights").performClick()
+        await("Per trip")
+        scrollTo("I rode along on one drive.")
+        await("I rode along")
+        shot("$name-insights")
+    }
+
     @Test fun insights_showIdleTimeAndTimeBySpeedAndRpm() {
         awaitTrips()
         rule.onNodeWithText("Insights").performClick()

@@ -127,6 +127,8 @@ data class InsightsState(
     val daily: Map<LocalDate, Double> = emptyMap(),
     /** RPM bands of each trip the OBD adapter saw. */
     val rpm: Map<Long, TripRpm> = emptyMap(),
+    /** What the engine remembers of each drive the OBD adapter saw. */
+    val engine: Map<Long, com.canis.hejje.engine.EngineTrip> = emptyMap(),
 )
 
 /** A trip's time in each RPM band, and the band edges (from its vehicle's highest RPM). */
@@ -200,6 +202,7 @@ class InsightsViewModel(private val container: AppContainer) : ViewModel() {
 
     /** RPM bands of each trip that has OBD data, worked out from its stored segments once. */
     private val rpm = MutableStateFlow<Map<Long, TripRpm>>(emptyMap())
+    private val engine = MutableStateFlow<Map<Long, com.canis.hejje.engine.EngineTrip>>(emptyMap())
 
     init {
         viewModelScope.launch(Dispatchers.Default) {
@@ -210,21 +213,27 @@ class InsightsViewModel(private val container: AppContainer) : ViewModel() {
                 if (now != limits) {
                     limits = now
                     rpm.value = emptyMap()
+                    engine.value = emptyMap()
                 }
                 val done = rpm.value
+                val doneEngine = engine.value
                 val add = HashMap<Long, TripRpm>()
+                val addEngine = HashMap<Long, com.canis.hejje.engine.EngineTrip>()
                 for (t in trips) {
-                    if (t.trip.id in done || (t.trip.obdShare ?: 0.0) <= 0.0) continue
+                    if ((t.trip.id in done && t.trip.id in doneEngine) || (t.trip.obdShare ?: 0.0) <= 0.0) continue
                     val car = settings.car(t.trip.vehicleId)
                     val edges = ObdStats.rpmEdges(car.rpmTop)
-                    ObdStats.rpmBands(container.trips.segments(t.trip.id), car.rpmLimit, edges)?.let { add[t.trip.id] = TripRpm(edges, it) }
+                    val segs = container.trips.segments(t.trip.id)
+                    ObdStats.rpmBands(segs, car.rpmLimit, edges)?.let { add[t.trip.id] = TripRpm(edges, it) }
+                    com.canis.hejje.engine.EngineTrip.of(segs, ObdStats.compute(segs, car.rpmLimit, car.rpmTop), car.maxRpm)?.let { addEngine[t.trip.id] = it }
                 }
                 if (add.isNotEmpty()) rpm.value = done + add
+                if (addEngine.isNotEmpty()) engine.value = doneEngine + addEngine
             }
         }
     }
 
-    val state: StateFlow<InsightsState> = combine(container.trips.trips, container.settings.data, container.db.zones().observe(), rpm) { trips, settings, zones, rpmBands ->
+    val state: StateFlow<InsightsState> = combine(container.trips.trips, container.settings.data, container.db.zones().observe(), rpm, engine) { trips, settings, zones, rpmBands, engines ->
         val places = zones.map { it.toPlace() }
         val zone = ZoneId.systemDefault()
         val summaries = trips.map { t ->
@@ -239,7 +248,7 @@ class InsightsViewModel(private val container: AppContainer) : ViewModel() {
         }
         InsightsState(
             false, summaries, trips, settings, LocalDate.now(zone),
-            summaries.groupBy { Insights.dayOf(it.start, zone) }.mapValues { (_, l) -> l.sumOf { it.distanceM } }, rpmBands,
+            summaries.groupBy { Insights.dayOf(it.start, zone) }.mapValues { (_, l) -> l.sumOf { it.distanceM } }, rpmBands, engines,
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InsightsState())
 
@@ -502,6 +511,22 @@ fun InsightsScreen(onTrip: (Long) -> Unit, onNewSegment: () -> Unit = {}, onSegm
                         Icon(HejjeIcons.Plus, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.segments_new))
+                    }
+                }
+            }
+            // The engine rests at the very end, only for periods it rode along in (OBD drives, not as a passenger).
+            if (state.settings.showEngine && state.settings.obdEnabled && kind != PeriodKind.ALL) {
+                fun seen(p: Period) = com.canis.hejje.engine.EnginePeriod.of(
+                    state.summaries.filter { !it.passenger && Insights.dayOf(it.start, zone) in p }.mapNotNull { state.engine[it.id] },
+                )
+                val now = seen(period)
+                if (now != null) item(key = "engine") {
+                    val before = remember(state.summaries, state.engine, period) { seen(Period.of(kind, state.today, back + 1, first)) }
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val lines = remember(now, before, f) { com.canis.hejje.engine.EngineVoice.period(context, now, before, f) }
+                    val mood = com.canis.hejje.engine.Lane.entries.maxByOrNull { now.laneMs[it.ordinal] }?.takeIf { now.laneMs[it.ordinal] > 0 }
+                    com.canis.hejje.ui.engine.EngineRest(mood, lines, Modifier.padding(horizontal = ScreenPadding)) {
+                        com.canis.hejje.ui.engine.MoodShares(now, before)
                     }
                 }
             }

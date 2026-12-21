@@ -109,6 +109,8 @@ data class DetailState(
     val elevation: FloatArray = FloatArray(0),
     /** The fuel colours' ends: fixed, or learned from the car's own trips. */
     val fuelScale: FuelScale = FuelScale.FIXED,
+    /** What the engine remembers of the drive (OBD only). */
+    val engine: com.canis.hejje.engine.EngineTrip? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -123,6 +125,8 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
         val economy: List<FloatArray?>,
         val elevation: FloatArray,
         val fuelScale: FuelScale,
+        /** What the engine remembers of the drive; null when the adapter saw none of it. */
+        val engine: com.canis.hejje.engine.EngineTrip?,
     )
 
     /** Place names for the timeline's stops. */
@@ -152,15 +156,38 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
                 // The trip's own vehicle decides its speed bands and which hard events count.
                 val vehicle = trips.vehicleOf(t.trip.vehicleId)
                 val stats = if (segments.isEmpty()) null else StatsCalculator.compute(segments, vehicle)
+                val obd = com.canis.hejje.obd.ObdStats.compute(segments, car.rpmLimit, car.rpmTop)
                 Loaded(
                     segments, stats, ChartSeries.of(segments), previous, next, if (stats == null) emptyList() else Timeline.of(segments, stats.stops),
-                    com.canis.hejje.obd.ObdStats.compute(segments, car.rpmLimit, car.rpmTop),
+                    obd,
                     segments.map { s -> s.data.obd?.takeIf { it.hasFuel }?.economyAround(s.data.profile) },
                     segments.flatMap { it.data.profile.alt.asList() }.toFloatArray(),
                     fuelScale,
+                    com.canis.hejje.engine.EngineTrip.of(segments, obd, car.maxRpm),
                 )
             }
         }
+
+    @Volatile private var hiddenNow: List<Zone> = emptyList()
+
+    /** Where the drive went between [from] and [to] (wall clock), outside hidden places, to show a moment on the map. */
+    fun pointsBetween(from: Long, to: Long): List<Pair<Double, Double>> {
+        val out = ArrayList<Pair<Double, Double>>()
+        var nearest: Pair<Double, Double>? = null
+        var gap = Long.MAX_VALUE
+        val mid = (from + to) / 2
+        for (s in state.value.segments) {
+            val r = s.data.route
+            for (i in 0 until r.size) {
+                if (PrivacyZones.inside(r.lat[i], r.lon[i], hiddenNow)) continue
+                val at = s.start + r.t[i] * 1000L
+                if (at in from..to) out += r.lat[i] to r.lon[i]
+                val d = kotlin.math.abs(at - mid)
+                if (d < gap) { gap = d; nearest = r.lat[i] to r.lon[i] }
+            }
+        }
+        return out.ifEmpty { listOfNotNull(nearest) }
+    }
 
     val state: StateFlow<DetailState> = combine(
         item, loaded, trips.tags, container.settings.data, container.db.zones().observe(),
@@ -168,6 +195,7 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
         if (item == null) return@combine DetailState(loading = false, missing = true)
         if (loaded == null) return@combine DetailState(item = item, allTags = tags, settings = settings)
         val hidden = if (settings.zonesInApp) zones.filter { it.hide }.map { Zone(it.lat, it.lon, it.radiusM) } else emptyList()
+        hiddenNow = hidden
         val routes = loaded.segments.withIndex().flatMap { (k, s) ->
             PrivacyZones.trim(s.data.route, hidden).map { MapRoute.of(it, loaded.economy[k], s.data.profile.stepMs, loaded.fuelScale) }
         }.filter { it.size > 0 }
@@ -193,7 +221,7 @@ class TripDetailViewModel(private val container: AppContainer, private val tripI
             loading = false, item = item, segments = loaded.segments, stats = loaded.stats, chart = loaded.chart,
             routes = routes, markers = markers, allTags = tags, settings = settings, previous = loaded.previous, next = loaded.next,
             timeline = loaded.timeline, obd = loaded.obd, elevation = loaded.elevation, fuelScale = loaded.fuelScale,
-            startGap = gap, startGapM = gapM, startGapLine = gapLine,
+            startGap = gap, startGapM = gapM, startGapLine = gapLine, engine = loaded.engine,
         )
     }.flowOn(Dispatchers.Default) // trimming the route to private places stays off the main thread
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DetailState())

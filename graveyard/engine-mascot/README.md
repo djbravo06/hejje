@@ -29,4 +29,18 @@ This folder isn't part of the app build. To bring him back, move `code/` to
 `app/src/test/java/com/canis/hejje/auto/`. The last version that showed him is
 [v1.34.0](https://github.com/usr-canis/hejje/releases/tag/v1.34.0).
 
+## He still keeps watch
+
+From 1.36.0 the engine rests at the very end of each trip page and of Insights, met only
+after scrolling past everything else, and only for drives the OBD adapter saw. He sleeps
+there, faded and still, and opens his eyes when you reach him, to the mood he had most on
+that drive. He never moves.
+
+He says a few calm lines, as "I", only from what the adapter read: how long he cruised or
+waited, when he laboured (only when the car reports load), how a cold start went, a
+warning light or heat. Where he couldn't see, he says so. Tap his mood graph to see a
+moment and where it happened. His mood rules came back into the app as
+`app/src/main/java/com/canis/hejje/engine/`; his portraits as `engine_*.png`. Settings ›
+Display › The engine lets him rest unseen.
+
 *Rest in peace, little one. You idled well.* 🛞

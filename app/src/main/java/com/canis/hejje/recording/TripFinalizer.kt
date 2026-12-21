@@ -126,7 +126,7 @@ class TripFinalizer(
         // The engine settings of the car the trip was made in.
         val car = s.car(vehicleId)
         val track = ObdTrack.build(
-            ObdRows.samples(rows), segment.start, p.stepMs, p.size, car.fuel, car.engineCc, ObdRows.health(rows), car.rpmLimit,
+            ObdRows.samples(rows), segment.start, p.stepMs, p.size, car.fuel, car.engineCc, ObdRows.health(rows), car.rpmLimit, car.maxRpm,
         )
             ?: return segment
         val d = segment.data

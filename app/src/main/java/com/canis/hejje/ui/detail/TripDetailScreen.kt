@@ -507,6 +507,25 @@ fun TripDetailScreen(
                     }
                     if (obdStats != null) item(key = "obd") { ObdSections(obdStats, f) }
                     item(key = "route") { RouteSection(stats.shape, f) }
+                    // The engine rests here, past everything else; only when the adapter saw the drive.
+                    val engine = state.engine
+                    if (engine != null && obdStats != null && state.settings.showEngine) item(key = "engine") {
+                        val context = LocalContext.current
+                        val lines = remember(engine, f) { com.canis.hejje.engine.EngineVoice.trip(context, engine, f) }
+                        com.canis.hejje.ui.engine.EngineRest(engine.main, lines) {
+                            com.canis.hejje.ui.engine.MoodGraph(engine, f) { run ->
+                                if (run == null) { focus = null; spot = null; return@MoodGraph }
+                                haptics.tick()
+                                val points = vm.pointsBetween(run.from, run.to)
+                                focus = points
+                                spot = points.getOrNull(points.size / 2)
+                                if (chart.size > 0) {
+                                    val mid = (run.from + run.to) / 2
+                                    selected = chart.times.indices.minBy { kotlin.math.abs(chart.times[it] - mid) }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

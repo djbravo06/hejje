@@ -62,6 +62,7 @@
 - Drives started by hand look for your saved adapters (3 tries each); the one that answers sets the vehicle. None answering: the drive is recorded without OBD.
 - The car's wheel speed leads speed and distance, corrected against GPS. If the adapter drops, the drive carries on with GPS.
 - Per trip: fuel used and economy (estimates), idling, RPM, warm-up, battery and the check-engine state. Time by RPM is split into fifths of each vehicle's highest RPM.
+- **The engine** rests at the end of OBD trip pages and of Insights: scroll past everything to meet it. It shows its moods along the drive (tap one to see where) and says a few calm, true lines from the readings. It never appears for drives without the adapter, and never on the car screen.
 - Read-only: Hejje never clears fault codes or changes anything in the car.
 
 ### Extras
@@ -81,7 +82,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/store/auto-map.png" alt="Android Auto: Hejje's own map with the road name, the drive and the speed box with the engine" width="80%">
+  <img src="docs/store/auto-map.png" alt="Android Auto: Hejje's own map with the road name, the drive and the speed box" width="80%">
 </p>
 
 ## Private by design
