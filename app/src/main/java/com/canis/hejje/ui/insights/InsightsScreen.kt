@@ -525,7 +525,7 @@ fun InsightsScreen(onTrip: (Long) -> Unit, onNewSegment: () -> Unit = {}, onSegm
                     val context = androidx.compose.ui.platform.LocalContext.current
                     val lines = remember(now, before, f) { com.canis.hejje.engine.EngineVoice.period(context, now, before, f) }
                     val mood = com.canis.hejje.engine.Lane.entries.maxByOrNull { now.laneMs[it.ordinal] }?.takeIf { now.laneMs[it.ordinal] > 0 }
-                    com.canis.hejje.ui.engine.EngineRest(mood, lines, Modifier.padding(horizontal = ScreenPadding)) {
+                    com.canis.hejje.ui.engine.EngineRest(mood, lines, Modifier.padding(horizontal = ScreenPadding), if (before != null && before.total > 0) R.string.engine_moods_period else R.string.engine_moods_now) {
                         com.canis.hejje.ui.engine.MoodShares(now, before)
                     }
                 }

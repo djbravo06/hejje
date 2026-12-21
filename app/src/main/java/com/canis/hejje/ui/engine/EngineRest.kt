@@ -60,14 +60,14 @@ import kotlin.math.roundToInt
 
 /** Each mood's colour on the graph. */
 internal fun Lane.colour(): Color = when (this) {
-    Lane.CRUISING -> Color(0xFF3E9E6A)
-    Lane.CALM -> Color(0xFF86BE97)
+    Lane.CRUISING -> Color(0xFF2F8F5B)
+    Lane.CALM -> Color(0xFF7C9A2E)
     Lane.PUSHING -> Color(0xFFE8590C)
     Lane.LABOURING -> Color(0xFFC0392B)
-    Lane.IDLING -> Color(0xFFA9A399)
-    Lane.COLD -> Color(0xFF6F9AD3)
-    Lane.HOT -> Color(0xFF8E2A1E)
-    Lane.WARNING -> Color(0xFFD4A017)
+    Lane.IDLING -> Color(0xFF8A857B)
+    Lane.COLD -> Color(0xFF4F7FC2)
+    Lane.HOT -> Color(0xFF9B2C1F)
+    Lane.WARNING -> Color(0xFFB7860B)
 }
 
 internal fun Lane.label(): Int = when (this) {
@@ -107,7 +107,10 @@ private fun faded(saturation: Float) = ColorFilter.colorMatrix(ColorMatrix().app
  * [lines] and then [below] fade in.
  */
 @Composable
-fun EngineRest(mood: Lane?, lines: List<String>, modifier: Modifier = Modifier, below: @Composable () -> Unit = {}) {
+fun EngineRest(
+    mood: Lane?, lines: List<String>, modifier: Modifier = Modifier,
+    belowTitle: Int = R.string.engine_moods_title, below: (@Composable () -> Unit)? = null,
+) {
     var awake by rememberSaveable { mutableStateOf(false) }
     val wake by animateFloatAsState(if (awake) 1f else 0f, tween(1400), label = "wake")
     val words by animateFloatAsState(if (awake) 1f else 0f, tween(1200, delayMillis = 900), label = "words")
@@ -118,7 +121,8 @@ fun EngineRest(mood: Lane?, lines: List<String>, modifier: Modifier = Modifier, 
         // Past the end of the stats: room to breathe before meeting it.
         Spacer(Modifier.height(120.dp))
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.surfaceContainerLow).padding(20.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(colors.surfaceContainerLow)
+                .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
@@ -145,12 +149,28 @@ fun EngineRest(mood: Lane?, lines: List<String>, modifier: Modifier = Modifier, 
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, modifier = Modifier.alpha(words),
                 )
             }
-            Column(Modifier.fillMaxWidth().padding(top = 16.dp).alpha(words), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                lines.forEach {
-                    Text(it, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface, textAlign = TextAlign.Justify, modifier = Modifier.fillMaxWidth())
+            // Justified, with hyphenation and paragraph line breaking so the word gaps stay even.
+            val justified = androidx.compose.ui.text.TextStyle(
+                textAlign = TextAlign.Justify, hyphens = androidx.compose.ui.text.style.Hyphens.Auto,
+                lineBreak = androidx.compose.ui.text.style.LineBreak.Paragraph,
+            )
+            Column(Modifier.fillMaxWidth().padding(top = 20.dp).alpha(words), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // The first line is the drive in a sentence; the rest are its details, a step quieter.
+                lines.forEachIndexed { i, line ->
+                    Text(
+                        line, color = if (i == 0) colors.onSurface else colors.onSurfaceVariant, modifier = Modifier.fillMaxWidth(),
+                        style = (if (i == 0) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium).merge(justified),
+                    )
                 }
             }
-            Box(Modifier.fillMaxWidth().padding(top = 24.dp).alpha(rest)) { below() }
+            if (below != null) {
+                Box(Modifier.padding(top = 24.dp).fillMaxWidth().height(1.dp).background(colors.outlineVariant.copy(alpha = .5f)))
+                Text(
+                    stringResource(belowTitle), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp).alpha(rest),
+                )
+                Box(Modifier.fillMaxWidth().alpha(rest)) { below() }
+            }
         }
     }
 }
@@ -164,14 +184,14 @@ fun MoodGraph(trip: EngineTrip, f: Formatter, onMoment: (EngineRun?) -> Unit) {
     var picked by remember(trip) { mutableStateOf<EngineRun?>(null) }
     val colors = MaterialTheme.colorScheme
     val density = LocalDensity.current
-    val row = 30.dp
+    val row = 40.dp
     val night = night()
     val span = (trip.end - trip.start).coerceAtLeast(1).toFloat()
     val names = lanes.map { stringResource(it.label()) }
     val describe = lanes.indices.joinToString(". ") { names[it] + " " + f.duration(trip.ms(lanes[it])) }
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth()) {
-            Column(Modifier.width(96.dp)) {
+            Column(Modifier.width(84.dp)) {
                 lanes.forEach { l ->
                     Row(Modifier.height(row), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(l.colour()))
@@ -186,7 +206,7 @@ fun MoodGraph(trip: EngineTrip, f: Formatter, onMoment: (EngineRun?) -> Unit) {
                             val rowPx = with(density) { row.toPx() }
                             val lane = lanes.getOrNull((p.y / rowPx).toInt())
                             val at = trip.start + (p.x / size.width * span).toLong()
-                            val slack = (with(density) { 12.dp.toPx() } / size.width * span).toLong()
+                            val slack = (with(density) { 16.dp.toPx() } / size.width * span).toLong()
                             val hit = runs.filter { it.lane == lane && at in (it.from - slack)..(it.to + slack) }
                                 .minByOrNull { if (at in it.from..it.to) 0L else minOf(kotlin.math.abs(at - it.from), kotlin.math.abs(at - it.to)) }
                             picked = if (hit == picked) null else hit
@@ -224,7 +244,7 @@ fun MoodGraph(trip: EngineTrip, f: Formatter, onMoment: (EngineRun?) -> Unit) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(start = 96.dp, top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(start = 84.dp, top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(f.time(trip.start), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
             Text(f.time(trip.end), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }

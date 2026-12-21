@@ -1143,6 +1143,9 @@
     <string name="engine_lane_hot">Hot</string>
     <string name="engine_lane_warning">Warning</string>
     <string name="engine_moment">%1$s–%2$s · %3$s</string>
+    <string name="engine_moods_title">Moods along the drive</string>
+    <string name="engine_moods_now">Moods this period</string>
+    <string name="engine_moods_period">Moods, compared with before</string>
     <string name="engine_tap_hint">Tap a mood to see the moment</string>
     <string name="engine_period_now">Now</string>
     <string name="engine_period_before">Before</string>
