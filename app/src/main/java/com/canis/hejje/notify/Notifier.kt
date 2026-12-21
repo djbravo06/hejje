@@ -59,6 +59,10 @@ class Notifier(private val context: Context) {
             NotificationChannel(CH_START, context.getString(R.string.channel_start), NotificationManager.IMPORTANCE_HIGH),
         )
         nm.createNotificationChannel(
+            NotificationChannel(CH_NAV, context.getString(R.string.channel_nav), NotificationManager.IMPORTANCE_HIGH)
+                .apply { setShowBadge(false); setSound(null, null) },
+        )
+        nm.createNotificationChannel(
             NotificationChannel(CH_FOOD_FEEDBACK, context.getString(R.string.channel_food_feedback), NotificationManager.IMPORTANCE_DEFAULT),
         )
     }
@@ -433,6 +437,8 @@ class Notifier(private val context: Context) {
         const val ID_BACKUP = 9
         const val ID_SYNC = 10
         const val ID_START = 11
+        const val ID_NAV = 12
+        const val CH_NAV = "navigation"
         private const val ID_VEHICLE = 2_000_000
         const val CH_VEHICLE = "vehicle"
         const val CH_START = "start"

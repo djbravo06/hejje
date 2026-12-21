@@ -6,21 +6,24 @@ import com.canis.hejje.ui.map.MapStyle
 
 /**
  * The car map's looks. Every skin is the app's own style over the free OpenFreeMap tiles (OpenMapTiles
- * schema, data © OpenStreetMap contributors); [AUTO] is Hejje day or night, following the car.
+ * schema, data © OpenStreetMap contributors), with a day and a night version: the car decides which
+ * (its light sensor or clock), as Android Auto requires of maps.
  */
-internal enum class CarSkin(val key: String, @StringRes val label: Int, val colors: SkinColors?) {
-    AUTO("auto", R.string.car_skin_auto, null),
-    DAY("day", R.string.car_skin_day, SkinColors(
+internal enum class CarSkin(val key: String, @StringRes val label: Int, private val day: SkinColors, private val night: SkinColors) {
+    HEJJE("auto", R.string.car_skin_hejje, SkinColors(
         dark = false, background = "#F1EEEA", water = "#C9D7E1", green = "#DFE6D6", building = "#E5E0DA", buildingTop = "#DCD6CF",
         roadMinor = "#FFFFFF", roadMajor = "#FFFFFF", motorway = "#F3D9B5", casing = "#D9D2CA", rail = "#D3CEC8",
         label = "#4F4A45", labelMinor = "#7D7771", halo = "#F7F5F2", route = "#E8772E", routeCasing = "#FFFFFF", place = "#E8772E",
-    )),
-    NIGHT("night", R.string.car_skin_night, SkinColors(
+    ), SkinColors(
         dark = true, background = "#15181B", water = "#0E1318", green = "#192019", building = "#1E2226", buildingTop = "#262B30",
         roadMinor = "#30363C", roadMajor = "#46505A", motorway = "#5E523F", casing = null, rail = "#2A2E32",
         label = "#C9C4BE", labelMinor = "#8E8984", halo = "#15181B", route = "#FF8A3D", routeCasing = "#15181B", place = "#FF8A3D",
     )),
     NEON("neon", R.string.car_skin_neon, SkinColors(
+        dark = false, background = "#F3F0FF", water = "#D6E2FF", green = "#E9E6F8", building = "#E6E1F5", buildingTop = "#D9D1F0",
+        roadMinor = "#FFFFFF", roadMajor = "#E0559F", motorway = "#17AFBB", casing = "#CFC6EA", rail = "#D6CFEA",
+        label = "#2B2350", labelMinor = "#6A6196", halo = "#F8F6FF", route = "#EF8A00", routeCasing = "#FFFFFF", place = "#EF8A00", glow = false,
+    ), SkinColors(
         dark = true, background = "#120F26", water = "#0B1634", green = "#16152E", building = "#1C1838", buildingTop = "#2A2352",
         roadMinor = "#2B2552", roadMajor = "#D2449A", motorway = "#36D6E0", casing = null, rail = "#2A2448",
         label = "#E4DEFF", labelMinor = "#A79FD6", halo = "#120F26", route = "#FFB347", routeCasing = "#120F26", place = "#FFB347", glow = true,
@@ -29,8 +32,16 @@ internal enum class CarSkin(val key: String, @StringRes val label: Int, val colo
         dark = false, background = "#F4EBD9", water = "#9CC6DE", green = "#CDDDB0", building = "#E7DAC4", buildingTop = "#DCCCB2",
         roadMinor = "#FFFFFF", roadMajor = "#F4C04E", motorway = "#5B8FD1", casing = "#B9A88C", rail = "#BDB09A",
         label = "#3B3227", labelMinor = "#6B5F50", halo = "#FBF5EA", route = "#E8592E", routeCasing = "#FFFFFF", place = "#C2412A",
+    ), SkinColors(
+        dark = true, background = "#1E1A14", water = "#1B2B38", green = "#222A1C", building = "#2A2520", buildingTop = "#352F28",
+        roadMinor = "#3A342B", roadMajor = "#B8892F", motorway = "#4F7DB8", casing = null, rail = "#3A342C",
+        label = "#EDE2CC", labelMinor = "#A89A82", halo = "#1E1A14", route = "#FF7A45", routeCasing = "#1E1A14", place = "#FF7A45",
     )),
     SUNSET("sunset", R.string.car_skin_sunset, SkinColors(
+        dark = false, background = "#FBEDE4", water = "#CFE3EA", green = "#EEE4D6", building = "#F2DED3", buildingTop = "#E8CFC1",
+        roadMinor = "#FFFFFF", roadMajor = "#E9967A", motorway = "#EDBE5F", casing = "#E2C3B4", rail = "#E0CABD",
+        label = "#4A2C3A", labelMinor = "#866272", halo = "#FFF6F0", route = "#1FA595", routeCasing = "#FFFFFF", place = "#1FA595",
+    ), SkinColors(
         dark = true, background = "#2A1A2D", water = "#1D2040", green = "#2D2131", building = "#382536", buildingTop = "#4A2F45",
         roadMinor = "#4B3047", roadMajor = "#E07A5F", motorway = "#F2CC8F", casing = null, rail = "#45303F",
         label = "#F6E1CF", labelMinor = "#C4A59A", halo = "#2A1A2D", route = "#5ED3C6", routeCasing = "#2A1A2D", place = "#5ED3C6",
@@ -39,19 +50,28 @@ internal enum class CarSkin(val key: String, @StringRes val label: Int, val colo
         dark = false, background = "#EEF3F7", water = "#BCD4E6", green = "#DCE8E3", building = "#E0E7EE", buildingTop = "#D3DCE5",
         roadMinor = "#FFFFFF", roadMajor = "#FFFFFF", motorway = "#A7C1DA", casing = "#C6D3DE", rail = "#C9D3DC",
         label = "#3F4F5D", labelMinor = "#6C7C8A", halo = "#F5F8FB", route = "#E8772E", routeCasing = "#FFFFFF", place = "#D05A1E",
+    ), SkinColors(
+        dark = true, background = "#0F1A24", water = "#13283A", green = "#142226", building = "#18242F", buildingTop = "#213140",
+        roadMinor = "#22313F", roadMajor = "#3C5A75", motorway = "#6F9CC4", casing = null, rail = "#1E2B37",
+        label = "#D5E3EF", labelMinor = "#8AA0B3", halo = "#0F1A24", route = "#FF8A3D", routeCasing = "#0F1A24", place = "#FF9A57",
     )),
     TERRAIN("terrain", R.string.car_skin_terrain, SkinColors(
         dark = false, background = "#EEEADF", water = "#B3CFE0", green = "#D0E0BE", building = "#E2DCD1", buildingTop = "#D6CFC2",
         roadMinor = "#FFFFFF", roadMajor = "#FFF6DC", motorway = "#E5C26A", casing = "#CFC2A8", rail = "#CBC2B3",
         label = "#4A453E", labelMinor = "#7A7368", halo = "#F6F3EC", route = "#E8772E", routeCasing = "#FFFFFF", place = "#B5481F", hills = true,
+    ), SkinColors(
+        dark = true, background = "#1A1C18", water = "#14232E", green = "#1E2719", building = "#24261F", buildingTop = "#2E3027",
+        roadMinor = "#34352D", roadMajor = "#5A5641", motorway = "#A88B42", casing = null, rail = "#2E2F28",
+        label = "#E3DED1", labelMinor = "#9B9585", halo = "#1A1C18", route = "#FF8A3D", routeCasing = "#1A1C18", place = "#F08A4A", hills = true,
     )),
     ;
 
-    /** The colours drawn: [AUTO] picks day or night by [carDark]. */
-    fun colors(carDark: Boolean): SkinColors = colors ?: if (carDark) NIGHT.colors!! else DAY.colors!!
+    /** The colours drawn: day or night, as the car says. */
+    fun colors(carDark: Boolean): SkinColors = if (carDark) night else day
 
     companion object {
-        fun of(key: String?): CarSkin = entries.firstOrNull { it.key == key } ?: AUTO
+        /** Unknown or retired keys (Hejje day and night, Radar, Blueprint) become [HEJJE]. */
+        fun of(key: String?): CarSkin = entries.firstOrNull { it.key == key } ?: HEJJE
     }
 }
 
@@ -116,8 +136,9 @@ internal object CarMapStyle {
 
         layers += """{"id":"background","type":"background","paint":{"background-color":"${c.background}"}}"""
         if (c.hills) {
+            val (shadow, highlight, accent) = if (c.dark) Triple("#000000", "#3A3B33", "#2A281F") else Triple("#5A4E3C", "#FFFFFF", "#8A7B62")
             layers += """{"id":"hills","type":"hillshade","source":"dem","paint":{"hillshade-exaggeration":0.45,""" +
-                """"hillshade-shadow-color":"#5A4E3C","hillshade-highlight-color":"#FFFFFF","hillshade-accent-color":"#8A7B62"}}"""
+                """"hillshade-shadow-color":"$shadow","hillshade-highlight-color":"$highlight","hillshade-accent-color":"$accent"}}"""
         }
         fill("landcover", "landcover", c.green, """["in",["get","class"],["literal",["wood","grass","farmland"]]]""", opacity = 0.6)
         fill("park", "park", c.green)

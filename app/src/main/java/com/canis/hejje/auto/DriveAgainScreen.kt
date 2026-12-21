@@ -117,3 +117,14 @@ internal class DirectionScreen(carContext: CarContext, private val trip: TripEnt
             .setOnClickListener { setResult(FollowChoice(trip.id, reversed)); finish() }
             .build()
 }
+
+/** Asked to go somewhere Hejje has no trip to: says so, and how to get one. */
+internal class NoTripScreen(carContext: CarContext, private val name: String?) : Screen(carContext) {
+    override fun onGetTemplate(): Template {
+        val title = name?.let { carContext.getString(R.string.nav_no_trip_to, it) } ?: carContext.getString(R.string.nav_no_trip)
+        return androidx.car.app.model.MessageTemplate.Builder(carContext.getString(R.string.nav_no_trip_text))
+            .setTitle(title)
+            .setHeaderAction(Action.BACK)
+            .build()
+    }
+}

@@ -23,7 +23,12 @@ class HejjeCarService : CarAppService() {
         private var screen: CarMapScreen? = null
 
         override fun onCreateScreen(intent: Intent): Screen =
-            CarMapScreen(carContext).also { screen = it }
+            CarMapScreen(carContext).also { screen = it; it.navigateTo(intent) }
+
+        /** "Navigate to X" while Hejje is already open. */
+        override fun onNewIntent(intent: Intent) {
+            screen?.navigateTo(intent)
+        }
 
         override fun onCarConfigurationChanged(newConfiguration: Configuration) {
             super.onCarConfigurationChanged(newConfiguration)

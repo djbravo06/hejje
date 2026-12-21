@@ -1,6 +1,11 @@
 package com.canis.hejje.auto
 
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -16,6 +21,12 @@ import androidx.car.app.navigation.model.RoutingInfo
 import androidx.car.app.navigation.model.Step
 import androidx.car.app.navigation.model.TravelEstimate
 import androidx.car.app.navigation.model.Trip
+import androidx.car.app.notification.CarAppExtender
+import androidx.car.app.notification.CarPendingIntent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
 import com.canis.hejje.AppContainer
 import com.canis.hejje.R
@@ -29,15 +40,16 @@ import com.canis.hejje.domain.nav.Prompt
 import com.canis.hejje.domain.nav.Prompter
 import com.canis.hejje.domain.nav.Turn
 import com.canis.hejje.domain.roads.RoadNet
+import com.canis.hejje.notify.Notifier
 import com.canis.hejje.ui.formatter
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import java.util.TimeZone
-import kotlin.math.roundToInt
 
 /**
  * Turn-by-turn directions along an old trip on the car screen: the next turn and its distance,
@@ -57,6 +69,10 @@ internal class CarGuidance(private val context: Context, private val container: 
     var line: List<Pair<Double, Double>> = emptyList()
         private set
     val active: Boolean get() = guide != null
+    /** The route being followed. */
+    val route: GuideRoute? get() = guide?.route
+    /** The turn the navigation notification last showed. */
+    private var notified: Maneuver? = null
     /** Called on the main thread when anything shown changed. */
     var onChanged: (() -> Unit)? = null
     var voice = true
@@ -105,6 +121,8 @@ internal class CarGuidance(private val context: Context, private val container: 
 
     fun stop() {
         load?.cancel()
+        notified = null
+        runCatching { NotificationManagerCompat.from(context).cancel(Notifier.ID_NAV) }
         guide = null
         progress = null
         line = emptyList()
@@ -124,8 +142,60 @@ internal class CarGuidance(private val context: Context, private val container: 
         val p = g.update(lat, lon)
         progress = p
         prompter.next(p, speed)?.let { say(it) }
+        notifyTurn(p)
         onChanged?.invoke()
     }
+
+    /**
+     * The ongoing navigation notification: the next turn and its distance, shown by the car (as a
+     * heads-up when the turn changes) and on the phone.
+     */
+    private fun notifyTurn(p: Progress) {
+        val title: String
+        val text: String
+        var turn: Turn? = null
+        when {
+            p.arrived -> { title = context.getString(R.string.nav_arrived); text = this.title; turn = Turn.ARRIVE }
+            p.offRoute -> {
+                title = context.getString(R.string.nav_off_route)
+                text = context.getString(R.string.nav_rejoin, compass(p.rejoinBearing), shortDistance(p.rejoinM))
+            }
+            else -> {
+                val m = p.next ?: return
+                title = shortDistance(p.toNext)
+                text = instruction(m)
+                turn = m.turn
+            }
+        }
+        val changed = p.next != notified || p.offRoute || p.arrived
+        notified = p.next
+        val open = runCatching {
+            CarPendingIntent.getCarApp(context, 0, Intent(Intent.ACTION_VIEW).setComponent(ComponentName(context, HejjeCarService::class.java)), 0)
+        }.getOrNull()
+        val icon = turn?.let { bitmap(iconRes(it)) }
+        val car = CarAppExtender.Builder().setContentTitle(title).setContentText(text)
+            .setSmallIcon(R.drawable.ic_stat_hejje).setImportance(NotificationManagerCompat.IMPORTANCE_HIGH)
+        icon?.let(car::setLargeIcon)
+        open?.let(car::setContentIntent)
+        val n = NotificationCompat.Builder(context, Notifier.CH_NAV)
+            .setSmallIcon(R.drawable.ic_stat_hejje).setContentTitle(title).setContentText(text)
+            .setOngoing(true).setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setOnlyAlertOnce(!changed).setSilent(!changed).extend(car.build())
+        icon?.let(n::setLargeIcon)
+        try {
+            NotificationManagerCompat.from(context).notify(Notifier.ID_NAV, n.build())
+        } catch (_: SecurityException) {
+            // Notifications not allowed: the car screen still shows the turns.
+        }
+    }
+
+    private fun bitmap(res: Int): Bitmap? = runCatching {
+        val d = ContextCompat.getDrawable(context, res) ?: return null
+        val size = (48 * context.resources.displayMetrics.density).toInt()
+        createBitmap(size, size).also { b ->
+            d.setTint(Color.BLACK); d.setBounds(0, 0, size, size); d.draw(Canvas(b))
+        }
+    }.getOrNull()
 
     /** What the car shows above the map: the next turn, or "off the trip". */
     fun navigationInfo(): NavigationTemplate.NavigationInfo? {
@@ -194,8 +264,10 @@ internal class CarGuidance(private val context: Context, private val container: 
         return m.road?.takeIf { m.turn != Turn.ARRIVE }?.let { context.getString(R.string.nav_onto, verb, it) } ?: verb
     }
 
-    private fun icon(t: Turn): CarIcon {
-        val res = when (t) {
+    private fun icon(t: Turn): CarIcon = CarIcon.Builder(IconCompat.createWithResource(context, iconRes(t))).build()
+
+    private fun iconRes(t: Turn): Int =
+        when (t) {
             Turn.LEFT -> R.drawable.ic_turn_left
             Turn.RIGHT -> R.drawable.ic_turn_right
             Turn.SLIGHT_LEFT -> R.drawable.ic_turn_slight_left
@@ -206,8 +278,6 @@ internal class CarGuidance(private val context: Context, private val container: 
             Turn.U_TURN_RIGHT -> R.drawable.ic_turn_u_right
             Turn.ARRIVE -> R.drawable.ic_turn_arrive
         }
-        return CarIcon.Builder(IconCompat.createWithResource(context, res)).build()
-    }
 
     private fun miles() = container.settings.current.miles
 

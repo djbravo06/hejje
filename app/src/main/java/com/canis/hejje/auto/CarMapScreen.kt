@@ -3,9 +3,9 @@ package com.canis.hejje.auto
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Rect
+import android.content.Intent
 import android.location.Location
 import android.os.Looper
-import android.os.SystemClock
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
@@ -27,11 +27,11 @@ import androidx.lifecycle.lifecycleScope
 import com.canis.hejje.HejjeApp
 import com.canis.hejje.R
 import com.canis.hejje.domain.VehicleKind
+import com.canis.hejje.domain.nav.Destinations
 import com.canis.hejje.domain.roads.RoadNet
 import com.canis.hejje.domain.roads.TileKey
 import com.canis.hejje.data.SettingsData
 import com.canis.hejje.obd.ObdLive
-import com.canis.hejje.obd.ObdSample
 import com.canis.hejje.obd.ObdStatus
 import com.canis.hejje.recording.LiveState
 import com.canis.hejje.recording.TraceState
@@ -47,32 +47,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
  * The Android Auto screen: Hejje's own map over the whole car screen. It follows the vehicle
  * (heading-up, or north-up), draws the drive so far and the user's places, and keeps a small box
- * at the bottom right with the speed, the drive and the engine mascot. The buttons switch the map's
+ * at the bottom right with the speed, the drive and RPM or elevation. The buttons switch the map's
  * style and how it turns; the map buttons pan, zoom and return to the vehicle.
  */
 internal class CarMapScreen(carContext: CarContext) : Screen(carContext), SurfaceCallback {
     private val container = (carContext.applicationContext as HejjeApp).container
     private val map = CarMap(carContext)
     private var now = Snapshot()
-    private var engine = EngineMotion()
-    private var engineFromObd = false
-    private var gpsSample: ObdSample? = null
     private var lastFix: Location? = null
-    private var frameJob: Job? = null
-    private var lastFrameNs = 0L
     private var zoomSave: Job? = null
     private var tiltSave: Job? = null
-    private val guidance = CarGuidance(carContext, container, lifecycleScope)
+    internal val guidance = CarGuidance(carContext, container, lifecycleScope)
     private val roadLine = LiveRoadLine()
     private var roadJob: Job? = null
     private var arrivedAt = 0L
+    /** The car asked for a simulated drive ("test drive"): guidance then drives itself along the trip. */
+    private var autoDrive = false
+    private var simJob: Job? = null
 
     private data class Snapshot(
         val live: LiveState? = null,
@@ -84,6 +81,7 @@ internal class CarMapScreen(carContext: CarContext) : Screen(carContext), Surfac
     private val location = runCatching { LocationServices.getFusedLocationProviderClient(carContext) }.getOrNull()
     private val onLocation = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
+            if (simJob?.isActive == true) return
             result.lastLocation?.let(::onFix)
         }
     }
@@ -94,6 +92,10 @@ internal class CarMapScreen(carContext: CarContext) : Screen(carContext), Surfac
         runCatching {
             nav().setNavigationManagerCallback(object : NavigationManagerCallback {
                 override fun onStopNavigation() = endGuidance()
+                override fun onAutoDriveEnabled() {
+                    autoDrive = true
+                    if (guidance.active) simulate()
+                }
             })
         }
         guidance.voice = container.settings.current.carVoice
@@ -135,8 +137,8 @@ internal class CarMapScreen(carContext: CarContext) : Screen(carContext), Surfac
             }.collect(map::setPlaces)
         }
         lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) { startLocation(); startFrames() }
-            override fun onStop(owner: LifecycleOwner) { stopLocation(); frameJob?.cancel() }
+            override fun onStart(owner: LifecycleOwner) = startLocation()
+            override fun onStop(owner: LifecycleOwner) = stopLocation()
             override fun onDestroy(owner: LifecycleOwner) {
                 if (guidance.active) runCatching { nav().navigationEnded() }
                 guidance.release()
@@ -201,13 +203,64 @@ internal class CarMapScreen(carContext: CarContext) : Screen(carContext), Surfac
             arrivedAt = 0L
             runCatching { nav().navigationStarted() }
             lastFix?.let { guidance.onFix(it.latitude, it.longitude, if (it.hasSpeed()) it.speed else 0f) }
+            if (autoDrive) simulate()
             invalidate()
         }
+    }
+
+    /** Test drive: moves along the followed trip at its recorded pace, a fix a second. */
+    internal fun simulate() {
+        val r = guidance.route ?: return
+        simJob?.cancel()
+        simJob = lifecycleScope.launch {
+            var along = 0.0
+            while (guidance.active) {
+                val ahead = (along + SIM_LOOK_M).coerceAtMost(r.length)
+                val dt = r.timeAt(ahead) - r.timeAt(along)
+                val v = if (ahead > along && dt > 0) ((ahead - along) / dt).coerceIn(SIM_MIN_MS, SIM_MAX_MS) else SIM_MIN_MS
+                val (lat, lon) = r.latLonAt(along)
+                onFix(
+                    Location("test-drive").apply {
+                        latitude = lat; longitude = lon; speed = v.toFloat(); time = System.currentTimeMillis()
+                        if (ahead > along) bearing = r.bearing(along, ahead).toFloat()
+                    },
+                )
+                delay(1000)
+                along = (along + v).coerceAtMost(r.length)
+            }
+        }
+    }
+
+    /**
+     * "Navigate to X" from Google Assistant, Gemini or another app: follows a trip the user drove to
+     * X, or says there is none yet.
+     */
+    fun navigateTo(intent: Intent) {
+        if (intent.action != CarContext.ACTION_NAVIGATE) return
+        val wanted = Destinations.parse(intent.dataString) ?: return showNoTrip(null)
+        lifecycleScope.launch {
+            val places = container.db.zones().all().map { Destinations.Place(it.name, it.lat, it.lon, it.radiusM) }
+            val trips = container.trips.all().filter { !it.passenger && it.distanceM >= MIN_FOLLOW_M }.map {
+                Destinations.Candidate(it.id, it.startTime, it.startLat, it.startLon, it.endLat, it.endLon, it.startPlace, it.endPlace)
+            }
+            val here = lastFix?.let { it.latitude to it.longitude }
+                ?: now.settings.parkedLat?.let { lat -> now.settings.parkedLon?.let { lat to it } }
+            val choice = Destinations.pick(wanted, places, trips, here) ?: return@launch showNoTrip(wanted.query)
+            screenManager.popToRoot()
+            endGuidance()
+            startGuidance(FollowChoice(choice.tripId, choice.reversed))
+        }
+    }
+
+    private fun showNoTrip(name: String?) {
+        screenManager.popToRoot()
+        screenManager.push(NoTripScreen(carContext, name))
     }
 
     private fun endGuidance() {
         if (!guidance.active) return
         runCatching { nav().navigationEnded() }
+        simJob?.cancel()
         guidance.stop()
         arrivedAt = 0L
         invalidate()
@@ -216,7 +269,8 @@ internal class CarMapScreen(carContext: CarContext) : Screen(carContext), Surfac
     private fun icon(res: Int) = CarIcon.Builder(IconCompat.createWithResource(carContext, res)).build()
 
     fun onCarConfigurationChanged() {
-        if (CarSkin.of(now.settings.carSkin) == CarSkin.AUTO) applyStyle()
+        // Every style has a day and a night version; the car says which.
+        applyStyle()
         refreshOverlay()
     }
 
@@ -300,8 +354,6 @@ internal class CarMapScreen(carContext: CarContext) : Screen(carContext), Surfac
         val onRoad = if (now.live != null) pushRoute() else null
         val (lat, lon) = onRoad ?: (l.latitude to l.longitude)
         map.setFix(CarFix(lat, lon, heading, speed, l.time))
-        // Without engine readings the mascot follows the GPS speed.
-        gpsSample = ObdSample(t = l.time, elapsedNs = SystemClock.elapsedRealtimeNanos(), speed = speed * 3.6f)
         if (guidance.active) {
             guidance.onFix(l.latitude, l.longitude, speed)
             if (guidance.progress?.arrived == true) {
@@ -310,27 +362,6 @@ internal class CarMapScreen(carContext: CarContext) : Screen(carContext), Surfac
             }
         }
         refreshOverlay()
-    }
-
-    /** Steps the engine and redraws the overlay while the mascot moves. */
-    private fun startFrames() {
-        frameJob?.cancel()
-        frameJob = lifecycleScope.launch {
-            while (isActive) {
-                val t = System.nanoTime()
-                val dt = if (lastFrameNs == 0L) 0f else (t - lastFrameNs) / 1e9f
-                lastFrameNs = t
-                val obd = now.obd.sample?.takeIf { now.obd.status == ObdStatus.LIVE && now.live != null }
-                if ((obd != null) != engineFromObd) {
-                    // Switching between the adapter and GPS: start afresh, so no RPM is carried over.
-                    engine = EngineMotion(); engineFromObd = obd != null
-                }
-                val car = now.settings.car(vehicleId())
-                engine.step(dt, obd ?: gpsSample, car.cylinders, now.obd.mil && obd != null, car.maxRpm)
-                refreshOverlay()
-                delay(if (engine.animating) FRAME_MS else IDLE_MS)
-            }
-        }
     }
 
     private fun vehicleId() = now.live?.vehicleId ?: now.settings.lastVehicleId
@@ -357,13 +388,12 @@ internal class CarMapScreen(carContext: CarContext) : Screen(carContext), Surfac
             alt = fix?.takeIf { it.hasAltitude() && time - it.time <= FIX_FRESH_MS }?.let { "▲ ${f.height(it.altitude.toFloat())}" },
             hint = if (map.adjust3d) carContext.getString(R.string.car_3d_hint) else null,
             warn = (obdLive && now.obd.mil) || hot,
-            road = map.road,
-            area = map.area,
+            // While guiding, the car's own directions name the road.
+            road = map.road.takeUnless { guidance.active },
+            area = map.area.takeUnless { guidance.active },
             puck = pt,
             puckAngle = angle,
             puckFresh = fix != null && time - fix.time <= FIX_FRESH_MS,
-            engine = engine,
-            cylinders = now.settings.car(vehicleId()).cylinders,
         )
     }
 
@@ -394,9 +424,13 @@ internal class CarMapScreen(carContext: CarContext) : Screen(carContext), Surfac
     }
 
     private companion object {
-        const val FRAME_MS = 33L
-        const val IDLE_MS = 500L
         const val HOT_C = 105f
+        /** Test drive: pace from the trip, within these speeds (m/s), looking this far ahead. */
+        const val SIM_MIN_MS = 4.0
+        const val SIM_MAX_MS = 30.0
+        const val SIM_LOOK_M = 30.0
+        /** Shorter trips are not offered for following. */
+        const val MIN_FOLLOW_M = 1_000.0
         /** Guidance ends this long after arriving. */
         const val ARRIVED_END_MS = 15_000L
     }

@@ -34,8 +34,6 @@ internal data class OverlayState(
     val puckAngle: Float = 0f,
     /** False when the position is old: the arrow turns grey. */
     val puckFresh: Boolean = true,
-    val engine: EngineMotion? = null,
-    val cylinders: Int = 4,
     val attribution: String = "© OpenStreetMap",
     /** "▲ 912 m": shown in the RPM's place when there is no RPM. */
     val alt: String? = null,
@@ -45,8 +43,9 @@ internal data class OverlayState(
 
 /**
  * Drawn on top of the car map: the vehicle's arrow, the road and area the car is on (a pill at the
- * bottom), and the small box at the bottom right with the speed, the drive so far and the engine
- * mascot. Everything stays inside the area the car leaves free ([visible]).
+ * bottom), and the small box at the bottom right with the speed, the drive so far and RPM or
+ * elevation: secondary information, kept small and still. Everything stays inside the area the car
+ * leaves free ([visible]).
  */
 internal class CarMapOverlay(context: Context) : View(context) {
     var state: OverlayState? = null
@@ -56,17 +55,15 @@ internal class CarMapOverlay(context: Context) : View(context) {
     /** Density of the car screen (dpi / 160). */
     var density = context.resources.displayMetrics.density
 
-    /** Set by tests: the box, the pill and the engine as drawn. */
+    /** Set by tests: the box and the pill as drawn. */
     var record: MutableList<Drawn>? = null
 
-    private val art = EngineArt()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     private val path = Path()
     private val box = RectF()
     private val pill = RectF()
-    private val engineRect = RectF()
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -84,17 +81,13 @@ internal class CarMapOverlay(context: Context) : View(context) {
         val card = if (s.colors.dark) 0xF01B2027.toInt() else 0xF7FFFFFF.toInt()
         s.puck?.let { puck(canvas, it, s, d) }
 
-        // The box: always the same size. Engine on the left; speed, the drive so far and RPM (or
-        // elevation) on the right.
+        // The box: always the same size. The speed, the drive so far and RPM (or elevation).
         val margin = 12f * d
         val pad = 12f * d
         val fit = minOf(1f, (area.width() - margin * 2) / (BOX_W * d), (area.height() - margin * 2) / (BOX_H * d))
         val k = d * fit
         val boxW = BOX_W * k
         val boxH = BOX_H * k
-        val engineH = 56f * k
-        val engineW = engineH * ENGINE_ASPECT
-        val gap = 10f * k
         val speedSize = 32f * k
         val unitSize = 14f * k
         val lineSize = 13.5f * k
@@ -107,12 +100,7 @@ internal class CarMapOverlay(context: Context) : View(context) {
             canvas.drawRoundRect(box, 14f * d, 14f * d, fill)
         }
         record?.let { it += Drawn("box", RectF(box), false) }
-        engineRect.set(box.left + pad * fit, box.centerY() - engineH / 2f, box.left + pad * fit + engineW, box.centerY() + engineH / 2f)
-        s.engine?.let { e ->
-            art.draw(canvas, engineRect, s.cylinders, e, s.colors.dark)
-            record?.let { it += Drawn("engine", RectF(engineRect), false) }
-        }
-        val x = engineRect.right + gap
+        val x = box.left + pad * fit
         val maxText = box.right - pad * fit - x
         val textH = speedSize * .78f + 2 * lineSize * 1.5f
         var y = box.centerY() - textH / 2f + speedSize * .78f
@@ -240,10 +228,23 @@ internal class CarMapOverlay(context: Context) : View(context) {
     private companion object {
         const val INK = 0xFF1E2226.toInt()
         const val WARN = 0xFFE8772E.toInt()
-        /** The engine drawing is this much wider than tall (818 × 574 units). */
-        const val ENGINE_ASPECT = 818f / 574f
         /** The box's fixed size, dp. */
-        const val BOX_W = 236f
+        const val BOX_W = 164f
         const val BOX_H = 96f
     }
+}
+
+/** What was drawn where (tests check that it fits). */
+internal class Drawn(val what: String, val rect: RectF, val text: Boolean, val size: Float = 0f)
+
+/** Ink bounds of [s] drawn at ([x], [y]) with [paint]: width by advance, height by the glyphs. */
+internal fun textBounds(paint: Paint, s: String, x: Float, y: Float, tmp: Rect = Rect()): RectF {
+    val w = paint.measureText(s)
+    val left = when (paint.textAlign) {
+        Paint.Align.CENTER -> x - w / 2f
+        Paint.Align.RIGHT -> x - w
+        else -> x
+    }
+    paint.getTextBounds(s, 0, s.length, tmp)
+    return RectF(left, y + tmp.top, left + w, y + tmp.bottom)
 }

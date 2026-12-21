@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.canis.hejje.R
-import com.canis.hejje.auto.EngineMood
+import com.canis.hejje.obd.EngineLimits
 import com.canis.hejje.data.SettingsData
 import com.canis.hejje.domain.Formatter
 import com.canis.hejje.domain.Meal
@@ -97,8 +97,8 @@ internal fun engineAlert(obd: ObdLive): EngineAlert? {
     val s = obd.sample ?: return null
     return when {
         obd.mil -> EngineAlert.CHECK_ENGINE
-        !s.coolant.isNaN() && s.coolant >= EngineMood.HOT_C -> EngineAlert.HOT
-        !s.volts.isNaN() && !s.rpm.isNaN() && s.rpm > EngineMood.CAUGHT_RPM && s.volts < LOW_VOLTS -> EngineAlert.BATTERY
+        !s.coolant.isNaN() && s.coolant >= EngineLimits.HOT_C -> EngineAlert.HOT
+        !s.volts.isNaN() && !s.rpm.isNaN() && s.rpm > EngineLimits.CAUGHT_RPM && s.volts < LOW_VOLTS -> EngineAlert.BATTERY
         else -> null
     }
 }

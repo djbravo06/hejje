@@ -69,11 +69,15 @@ class CarMapTest {
         }
         // The styles as files, to look at in a browser with real tiles (build/screens/car-styles).
         val out = File("build/screens/car-styles").apply { mkdirs() }
-        for (skin in CarSkin.entries.drop(1)) File(out, "${skin.key}.json").writeText(CarMapStyle.json(skin.colors(false), true))
-        // Automatic follows the car: day colours by day, night colours by night.
-        assertFalse(CarSkin.AUTO.colors(false).dark)
-        assertTrue(CarSkin.AUTO.colors(true).dark)
-        assertEquals(CarSkin.AUTO, CarSkin.of("gone"))
+        for (skin in CarSkin.entries) for (dark in listOf(false, true)) File(out, "${skin.key}${if (dark) "-night" else ""}.json").writeText(CarMapStyle.json(skin.colors(dark), true))
+        // Every style has a day and a night version, and follows the car.
+        for (skin in CarSkin.entries) {
+            assertFalse(skin.colors(false).dark)
+            assertTrue(skin.colors(true).dark)
+        }
+        assertEquals(CarSkin.HEJJE, CarSkin.of("gone"))
+        assertEquals(CarSkin.HEJJE, CarSkin.of("radar"))
+        assertEquals(CarSkin.HEJJE, CarSkin.of("night"))
     }
 
     @Test fun nearestArea_prefersTheLocalName_thenTownThenCity() {
@@ -153,6 +157,46 @@ class CarMapTest {
         scope.cancel()
     }
 
+    @Test fun navigateTo_followsADrivenTrip_postsTheNotification_andTestDrives() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        app.container.notifier.createChannels()
+        val sim = DriveSim(t = System.currentTimeMillis() - 3_600_000L)
+        sim.drive(60, 14f).drive(8, 8f, turnPerSec = 11.0).drive(80, 14f).drive(5, 0f, accel = 2f)
+        val seg = sim.segment()
+        runBlocking { app.container.trips.insertTrip("to-office", listOf(seg), "", "Home", "Office", emptyList()) }
+        val r = seg.data.route
+        val screen = CarMapScreen(car())
+        idle()
+        screen.navigateTo(android.content.Intent(CarContext.ACTION_NAVIGATE, android.net.Uri.parse("geo:${r.lat.last()},${r.lon.last()}")))
+        repeat(30) { if (!screen.guidance.active) idle() }
+        assertTrue(screen.guidance.active)
+        val t = screen.onGetTemplate() as NavigationTemplate
+        assertEquals("End", t.actionStrip!!.actions[0].title.toString())
+        // Test drive: the trip drives itself, and the turn shows in an ongoing navigation notification.
+        screen.simulate()
+        repeat(40) { idle(); Thread.sleep(30) }
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        val n = shadowOf(nm).allNotifications.single { it.channelId == "navigation" }
+        assertEquals(android.app.Notification.CATEGORY_NAVIGATION, n.category)
+        assertTrue(n.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
+        assertTrue(screen.guidance.progress != null)
+        screen.guidance.release()
+    }
+
+    @Test fun navigateTo_somewhereNeverDriven_saysSo() {
+        WorkManagerTestInitHelper.initializeTestWorkManager(app)
+        val screen = CarMapScreen(car())
+        idle()
+        screen.navigateTo(android.content.Intent(CarContext.ACTION_NAVIGATE, android.net.Uri.parse("geo:0,0?q=Goa")))
+        repeat(10) { idle() }
+        assertFalse(screen.guidance.active)
+        val top = screen.screenManager.top
+        assertTrue("got $top", top is NoTripScreen)
+        val m = (top as NoTripScreen).onGetTemplate() as androidx.car.app.model.MessageTemplate
+        assertEquals("No trip to Goa yet", m.title.toString())
+    }
+
     @Test fun mode3d_tiltsAndTurns_andResetViewFollowsAgain() {
         val m = CarMap(car())
         m.tilt = 40.0
@@ -205,9 +249,6 @@ class CarMapTest {
         assertEquals("atlas", app.container.settings.current.carSkin)
     }
 
-    private fun engine(rpm: Float, speed: Float, coolant: Float = 88f, mil: Boolean = false) = EngineMotion().apply {
-        repeat(120) { step(1 / 60f, ObdSample(it * 16L, 0, speed = speed, rpm = rpm, coolant = coolant, load = 35f, throttle = 15f), 4, mil, 6500) }
-    }
 
     /** A plain stand-in for the map: the skin's ground, water, a road and the drive (MapLibre does not draw in tests). */
     private fun ground(c: Canvas, w: Int, h: Int, s: SkinColors) {
@@ -228,18 +269,17 @@ class CarMapTest {
             Triple("small", Rect(0, 0, 800, 480), 1f),
         )
         val cases = listOf(
-            "day" to OverlayState(CarSkin.DAY.colors(false), "42", "km/h", "12.4 km · 24 min", null, false, "Hosur Road", "HSR Layout",
-                engine = engine(Float.NaN, 42f)),
+            "day" to OverlayState(CarSkin.HEJJE.colors(false), "42", "km/h", "12.4 km · 24 min", null, false, "Hosur Road", "HSR Layout"),
             "neon-obd" to OverlayState(CarSkin.NEON.colors(true), "68", "km/h", "48.2 km · 1 h 05 min", "2,100 rpm", false,
-                "Outer Ring Road", "Marathahalli", engine = engine(2100f, 68f)),
+                "Outer Ring Road", "Marathahalli"),
             "atlas-warn" to OverlayState(CarSkin.ATLAS.colors(false), "0", "km/h", "3.1 km · 9 min", "850 rpm", true,
-                "Sarjapur Main Road", "Bellandur", engine = engine(850f, 0f, coolant = 108f)),
-            "parked" to OverlayState(CarSkin.NIGHT.colors(true), null, "km/h", "Not recording", null, false, null, "Koramangala",
-                puckFresh = false, engine = EngineMotion().apply { step(.1f, null, 4) }),
+                "Sarjapur Main Road", "Bellandur"),
+            "parked" to OverlayState(CarSkin.HEJJE.colors(true), null, "km/h", "Not recording", null, false, null, "Koramangala",
+                puckFresh = false),
             "long-names" to OverlayState(CarSkin.NEON.colors(true), "54", "km/h", "212.8 km · 3 h 41 min", null, false,
-                "Bengaluru–Mysuru Access-Controlled Expressway", "Kumbalgodu Industrial Area", engine = engine(Float.NaN, 54f)),
+                "Bengaluru–Mysuru Access-Controlled Expressway", "Kumbalgodu Industrial Area"),
             "elevation-3d" to OverlayState(CarSkin.SUNSET.colors(false), "36", "km/h", "18.0 km · 41 min", null, false, "Kanakapura Road", "Thalaghattapura",
-                engine = engine(Float.NaN, 36f), alt = "▲ 912 m", hint = "Drag to tilt and turn the map"),
+                alt = "▲ 912 m", hint = "Drag to tilt and turn the map"),
         )
         val boxes = HashMap<String, android.util.Size>()
         for ((size, full, d) in sizes) for ((name, base) in cases) {
@@ -276,7 +316,6 @@ class CarMapTest {
                 assertTrue("$size $name: pill inside", inside.contains(pill.rect))
                 assertFalse("$size $name: pill clear of the box", RectF.intersects(pill.rect, box))
             }
-            drawn.single { it.what == "engine" }.rect.let { assertTrue(RectF(box).contains(it)) }
             // Readable at a glance: the speed at least 30 dp.
             drawn.filter { it.text && it.what == (base.speed ?: "–") }.forEach { assertTrue(it.size >= 30f * d) }
         }

@@ -17,7 +17,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.canis.hejje.R
-import com.canis.hejje.auto.EngineMotion
+import com.canis.hejje.obd.EngineLimits
 import com.canis.hejje.data.SettingsData
 import com.canis.hejje.domain.Vehicle
 import com.canis.hejje.obd.FuelScale
@@ -180,7 +180,7 @@ fun CarEngineSection(v: Vehicle, s: SettingsData, miles: Boolean, distanceUnit: 
 }
 
 private const val LEARNED_AFTER = 30
-private val CYLINDERS = (2..EngineMotion.MAX_CYLINDERS).toList()
+private val CYLINDERS = (2..EngineLimits.MAX_CYLINDERS).toList()
 private val ENGINE_SIZES = listOf(800, 1000, 1200, 1500, 1800, 2000, 2500, 3000)
 private val MAX_RPMS = listOf(0) + (4000..9000 step 500)
 // Motorbikes and scooters: one to four cylinders, smaller engines, higher revs.

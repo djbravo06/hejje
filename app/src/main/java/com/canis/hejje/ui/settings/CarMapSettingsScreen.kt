@@ -60,7 +60,13 @@ fun CarMapSettingsScreen(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         HejjeTopBar(stringResource(R.string.car_map_title), onBack = onBack)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item { SectionLabel(R.string.car_style) }
+            item {
+                SectionLabel(R.string.car_style)
+                Text(
+                    stringResource(R.string.car_map_style_summary), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 2.dp),
+                )
+            }
             // Two swatches a row: each a small drawing in the skin's own colours.
             items(CarSkin.entries.chunked(2)) { row ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

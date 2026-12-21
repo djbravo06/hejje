@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.canis.hejje.R
-import com.canis.hejje.auto.EngineMotion
 import com.canis.hejje.data.SettingsData
 import com.canis.hejje.obd.FuelType
 import com.canis.hejje.obd.ObdAdapter
