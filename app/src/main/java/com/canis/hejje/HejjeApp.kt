@@ -32,5 +32,15 @@ class HejjeApp : Application() {
             ),
         )
         container.github.schedulePeriodic()
+        // Sync to your self-hosted homelab when connected (Device + Homelab mode).
+        container.homelab.watch(
+            container.scope, container.trips.trips, container.db.roadSegments().observe(),
+            others = listOf(
+                container.db.zones().observe(),
+                container.settings.data.map { container.settings.export(it) },
+            ),
+        )
+        container.homelab.watchLive(container.scope, container.controller.live, container.obd.live, container.settings.data)
+        container.homelab.schedulePeriodic()
     }
 }

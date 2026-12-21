@@ -278,6 +278,17 @@ fun TripCard(item: TripWithTags, f: Formatter, modifier: Modifier = Modifier, fu
                     Spacer(Modifier.width(6.dp))
                     Text(time, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                val driverLabel = driverBadge(trip.driverName, trip.driverDevice)
+                if (driverLabel != null) {
+                    Text(
+                        driverLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(stats, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 if (item.tags.isNotEmpty()) {
@@ -288,6 +299,18 @@ fun TripCard(item: TripWithTags, f: Formatter, modifier: Modifier = Modifier, fu
                 }
             }
         }
+    }
+}
+
+/** Formats "Dad · Dad's S24", or whichever is present; null when no driver/phone is recorded. */
+internal fun driverBadge(driverName: String?, driverDevice: String?): String? {
+    val d = driverName?.trim().orEmpty()
+    val p = driverDevice?.trim().orEmpty()
+    return when {
+        d.isNotEmpty() && p.isNotEmpty() && !d.equals(p, ignoreCase = true) -> "$d · $p"
+        d.isNotEmpty() -> d
+        p.isNotEmpty() -> p
+        else -> null
     }
 }
 

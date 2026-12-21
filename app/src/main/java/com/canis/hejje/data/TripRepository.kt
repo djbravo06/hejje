@@ -56,6 +56,9 @@ class TripRepository(
     /** Called after a trip's segments change, to match them to the roads again. */
     var afterEdit: (() -> Unit)? = null
 
+    /** Current phone's driver profile (driverName, deviceName), stamped onto newly recorded trips. */
+    var currentDriver: () -> Pair<String?, String?> = { null to null }
+
     /**
      * Replaces a trip's segments with ones put on (or taken off) the roads; its stats are worked
      * out again. Notes, tags, places and vehicle stay. False when the trip changed meanwhile.
@@ -163,7 +166,12 @@ class TripRepository(
             return save(last, last.uuid, segments(last.id) + segment)
         }
         if (minTripM > 0 && StatsCalculator.compute(listOf(segment)).distanceM < minTripM) return null
-        return save(null, UUID.randomUUID().toString(), listOf(segment), vehicleId, passenger)
+        val (driver, device) = currentDriver()
+        val id = save(null, UUID.randomUUID().toString(), listOf(segment), vehicleId, passenger)
+        if (!driver.isNullOrBlank() || !device.isNullOrBlank()) {
+            dao.trip(id)?.let { dao.update(it.copy(driverName = driver, driverDevice = device)) }
+        }
+        return id
     }
 
     /** Moves a trip to another vehicle, or marks who drove; its stats are worked out again for it. */
@@ -186,9 +194,21 @@ class TripRepository(
         tags: List<String>,
         vehicleId: Long? = null,
         passenger: Boolean = false,
+        driverName: String? = null,
+        driverDevice: String? = null,
     ): Long {
         val id = save(null, uuid, segments, vehicleId, passenger)
-        dao.trip(id)?.let { dao.update(it.copy(note = note, startPlace = startPlace, endPlace = endPlace)) }
+        dao.trip(id)?.let {
+            dao.update(
+                it.copy(
+                    note = note,
+                    startPlace = startPlace,
+                    endPlace = endPlace,
+                    driverName = driverName?.takeIf(String::isNotBlank),
+                    driverDevice = driverDevice?.takeIf(String::isNotBlank),
+                ),
+            )
+        }
         tags.forEach { setTag(id, it, true) }
         return id
     }
@@ -208,14 +228,39 @@ class TripRepository(
         tags: List<String>,
         vehicleId: Long?,
         passenger: Boolean,
+        driverName: String? = null,
+        driverDevice: String? = null,
     ): Long {
-        val existing = dao.byUuid(uuid) ?: return insertTrip(uuid, segments, note, startPlace, endPlace, tags, vehicleId, passenger)
+        val existing = dao.byUuid(uuid)
+            ?: return insertTrip(uuid, segments, note, startPlace, endPlace, tags, vehicleId, passenger, driverName, driverDevice)
         val id = save(existing, uuid, segments, vehicleId, passenger)
-        dao.trip(id)?.let { dao.update(it.copy(note = note, startPlace = startPlace, endPlace = endPlace)) }
+        dao.trip(id)?.let {
+            dao.update(
+                it.copy(
+                    note = note,
+                    startPlace = startPlace,
+                    endPlace = endPlace,
+                    driverName = driverName?.takeIf(String::isNotBlank) ?: existing.driverName,
+                    driverDevice = driverDevice?.takeIf(String::isNotBlank) ?: existing.driverDevice,
+                ),
+            )
+        }
         val now = tagNames(id).toSet()
         (now - tags.toSet()).forEach { setTag(id, it, false) }
         (tags.toSet() - now).forEach { setTag(id, it, true) }
         return id
+    }
+
+    /** Assigns driver name/phone to a trip that doesn't have one yet (or updates it). */
+    suspend fun setDriver(id: Long, driverName: String?, driverDevice: String?) {
+        dao.trip(id)?.let {
+            dao.update(
+                it.copy(
+                    driverName = driverName?.takeIf(String::isNotBlank),
+                    driverDevice = driverDevice?.takeIf(String::isNotBlank),
+                ),
+            )
+        }
     }
 
     suspend fun delete(id: Long): Undo? {
@@ -242,6 +287,11 @@ class TripRepository(
         val newId = db.withTransaction {
             save(before.trip, before.trip.uuid, a)
             save(null, UUID.randomUUID().toString(), b, before.trip.vehicleId, before.trip.passenger).also { id ->
+                dao.trip(id)?.let {
+                    if (before.trip.driverName != null || before.trip.driverDevice != null) {
+                        dao.update(it.copy(driverName = before.trip.driverName, driverDevice = before.trip.driverDevice))
+                    }
+                }
                 before.tagIds.forEach { dao.addTripTag(TripTagEntity(id, it)) }
             }
         }

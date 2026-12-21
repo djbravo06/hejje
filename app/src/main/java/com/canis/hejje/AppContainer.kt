@@ -52,6 +52,10 @@ class AppContainer(val app: Application) {
     val places = PlaceRepository(db.places(), http, trips, settings, java.io.File(app.filesDir, "via-names.json"))
     val backup = BackupManager(app, db, trips, settings)
     val github by lazy { com.canis.hejje.data.GithubBackup(app, http, backup, notifier = notifier) }
+    val homelab by lazy { com.canis.hejje.data.HomelabSync(app, http, backup, notifier = notifier) }
+    init {
+        trips.currentDriver = { homelab.currentDriver() }
+    }
     val replays by lazy { com.canis.hejje.replay.ReplayJobs(app, this) }
     private val buffer = RawBuffer(File(app.filesDir, "raw"), db.raw())
     val log = DriveLog(db.log(), scope)

@@ -49,8 +49,9 @@ class MigrationTest {
         helper.runMigrationsAndValidate(name, 7, true, HejjeDb.MIGRATION_6_7).close()
         helper.runMigrationsAndValidate(name, 8, true, HejjeDb.MIGRATION_7_8).close()
         helper.runMigrationsAndValidate(name, 9, true, HejjeDb.MIGRATION_8_9).close()
+        helper.runMigrationsAndValidate(name, 10, true, HejjeDb.MIGRATION_9_10).close()
         val db = Room.databaseBuilder(app, HejjeDb::class.java, name)
-            .addMigrations(HejjeDb.MIGRATION_1_2, HejjeDb.MIGRATION_2_3, HejjeDb.MIGRATION_3_4, HejjeDb.MIGRATION_4_5, HejjeDb.MIGRATION_5_6, HejjeDb.MIGRATION_6_7, HejjeDb.MIGRATION_7_8, HejjeDb.MIGRATION_8_9).allowMainThreadQueries().build()
+            .addMigrations(HejjeDb.MIGRATION_1_2, HejjeDb.MIGRATION_2_3, HejjeDb.MIGRATION_3_4, HejjeDb.MIGRATION_4_5, HejjeDb.MIGRATION_5_6, HejjeDb.MIGRATION_6_7, HejjeDb.MIGRATION_7_8, HejjeDb.MIGRATION_8_9, HejjeDb.MIGRATION_9_10).allowMainThreadQueries().build()
         runBlocking {
             val trip = db.trips().trip(7)!!
             assertEquals("kept", trip.note)
@@ -60,6 +61,8 @@ class MigrationTest {
             assertNull(trip.obdShare)
             assertNull("trips from before the garage belong to the first vehicle", trip.vehicleId)
             assertFalse(trip.passenger)
+            assertNull("legacy trips have no driver set", trip.driverName)
+            assertNull("legacy trips have no phone name set", trip.driverDevice)
             assertTrue("no OBD readings carried over", db.obd().sessions().isEmpty())
             val zone = db.zones().all().single()
             assertEquals("Home", zone.name)

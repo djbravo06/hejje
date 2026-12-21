@@ -57,6 +57,10 @@ data class TripEntity(
     val vehicleId: Long? = null,
     /** Someone else drove: kept for the map and places, left out of driving stats. */
     @ColumnInfo(defaultValue = "0") val passenger: Boolean = false,
+    /** Who drove this trip (set from the phone's driver profile for multi-device homelab sync). */
+    val driverName: String? = null,
+    /** Which phone recorded this trip (e.g. "Pixel 8", "Dad's S24"). */
+    val driverDevice: String? = null,
 ) {
     val totalMs: Long get() = endTime - startTime
     val avgMovingSpeed: Float get() = if (movingMs > 0) (distanceM / (movingMs / 1000.0)).toFloat() else 0f

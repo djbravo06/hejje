@@ -350,7 +350,22 @@ fun TripDetailScreen(
                         style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
                     )
                     val vehicle = state.settings.vehicle(trip.vehicleId)
-                    VehicleChip(vehicle, trip.passenger, { haptics.tick(); choosingVehicle = true }, Modifier.padding(top = 8.dp))
+                    Row(
+                        Modifier.padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        VehicleChip(vehicle, trip.passenger, { haptics.tick(); choosingVehicle = true })
+                        val driverText = com.canis.hejje.ui.trips.driverBadge(trip.driverName, trip.driverDevice)
+                        if (driverText != null) {
+                            Text(
+                                stringResource(R.string.trip_driver_label, driverText),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                     // A bicycle doing 82 km/h was not a bicycle: say so instead of showing odd figures quietly.
                     if (trip.maxSpeed * 3.6f > vehicle.kind.implausibleKmh) {
                         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {

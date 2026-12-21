@@ -47,6 +47,9 @@ data class BackupTrip(
     /** The Garage vehicle (null in backups made before vehicles: the first car). */
     val vehicleId: Long? = null,
     val passenger: Boolean = false,
+    /** Who drove this trip and which phone recorded it (multi-device homelab sync). */
+    val driverName: String? = null,
+    val driverDevice: String? = null,
 )
 
 @Serializable

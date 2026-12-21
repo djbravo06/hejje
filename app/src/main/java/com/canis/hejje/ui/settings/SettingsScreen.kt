@@ -195,6 +195,19 @@ fun SettingsScreen(onOpen: (String) -> Unit) {
                 SettingRow(stringResource(R.string.settings_food), stringResource(reminderLabels[s.stopReminders.coerceIn(0, 2)])) { picker = Picker.REMINDERS }
             }
             if (group == 5) item {
+                val hl by container.homelab.config.collectAsStateWithLifecycle()
+                val hlStatus by container.homelab.status.collectAsStateWithLifecycle()
+                SettingRow(
+                    stringResource(R.string.settings_homelab),
+                    when {
+                        hl.mode == com.canis.hejje.data.StorageMode.DEVICE_ONLY -> stringResource(R.string.settings_homelab_device_only)
+                        !hl.configured -> stringResource(R.string.settings_homelab_not_set)
+                        hlStatus.at == 0L -> stringResource(R.string.settings_homelab_ready, hl.serverUrl)
+                        !hlStatus.ok -> stringResource(R.string.settings_homelab_failed, hl.serverUrl)
+                        else -> stringResource(R.string.settings_homelab_on, hl.serverUrl, f.relative(hlStatus.at, System.currentTimeMillis()))
+                    },
+                    chevron = true,
+                ) { onOpen(Routes.HOMELAB) }
                 SettingRow(stringResource(R.string.settings_export), stringResource(R.string.settings_export_summary)) { export.launch(BackupManager.backupName()) }
                 SettingRow(stringResource(R.string.settings_import), stringResource(R.string.settings_import_summary)) { import.launch(arrayOf("*/*")) }
                 val folderName = s.backupUri?.let { runCatching { DocumentFile.fromTreeUri(context, it.toUri())?.name }.getOrNull() }

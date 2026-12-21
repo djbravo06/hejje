@@ -1,0 +1,17 @@
+services:
+  hejje-server:
+    # Build locally from ./server, or use the published release image:
+    # image: ghcr.io/usr-canis/hejje-server:latest
+    build: .
+    container_name: hejje-server
+    restart: unless-stopped
+    ports:
+      - "8420:8420"
+    environment:
+      # Optional: leave blank to configure server name, units and access token
+      # interactively in the web UI setup wizard on first launch.
+      HEJJE_SERVER_NAME: "${HEJJE_SERVER_NAME:-}"
+      HEJJE_TOKEN: "${HEJJE_TOKEN:-}"
+      HEJJE_UNITS: "${HEJJE_UNITS:-}"
+    volumes:
+      - ./data:/data

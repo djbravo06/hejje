@@ -112,6 +112,8 @@ object Codec {
             obdShare = obd?.share?.toDouble(),
             vehicleId = base?.vehicleId,
             passenger = passenger,
+            driverName = base?.driverName,
+            driverDevice = base?.driverDevice,
         )
     }
 }

@@ -351,6 +351,43 @@ class Notifier(private val context: Context) {
         )
     }
 
+    /** Homelab sync stopped and needs attention (token refused). */
+    fun homelabFailed(reason: com.canis.hejje.data.HomelabSync.Reason) {
+        val text = when (reason) {
+            com.canis.hejje.data.HomelabSync.Reason.BAD_TOKEN -> R.string.notif_homelab_token
+            else -> R.string.notif_homelab_error
+        }
+        notify(
+            ID_HOMELAB_BACKUP,
+            NotificationCompat.Builder(context, CH_BACKUP)
+                .setSmallIcon(R.drawable.ic_stat_hejje)
+                .setColor(ContextCompat.getColor(context, R.color.accent))
+                .setContentTitle(context.getString(R.string.notif_homelab_title))
+                .setContentText(context.getString(text))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(text)))
+                .setContentIntent(open(requestCode = 13))
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    /** Another phone deleted trips or places on the homelab; they wait here until confirmed. */
+    fun homelabSyncDeletes(count: Int) {
+        val text = context.resources.getQuantityString(R.plurals.notif_sync_deletes, count, count)
+        notify(
+            ID_HOMELAB_SYNC,
+            NotificationCompat.Builder(context, CH_BACKUP)
+                .setSmallIcon(R.drawable.ic_stat_hejje)
+                .setColor(ContextCompat.getColor(context, R.color.accent))
+                .setContentTitle(context.getString(R.string.notif_homelab_sync_title))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(open(requestCode = 14))
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
     /** The drive was saved after standing still; recording carries on if the vehicle moves on. */
     fun watching(): Notification {
         val stop = PendingIntent.getBroadcast(
@@ -438,6 +475,8 @@ class Notifier(private val context: Context) {
         const val ID_SYNC = 10
         const val ID_START = 11
         const val ID_NAV = 12
+        const val ID_HOMELAB_BACKUP = 13
+        const val ID_HOMELAB_SYNC = 14
         const val CH_NAV = "navigation"
         private const val ID_VEHICLE = 2_000_000
         const val CH_VEHICLE = "vehicle"
