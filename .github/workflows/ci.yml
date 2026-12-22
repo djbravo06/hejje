@@ -129,9 +129,17 @@ jobs:
       - name: Run server unit tests
         run: python3 -m unittest discover -s server -p 'test_*.py' -v
       - name: Build Docker image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVER_URL: ${{ github.server_url }}
         run: |
           if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
             docker build -t hejje-server:ci ./server
+            if [ "$SERVER_URL" != "https://github.com" ]; then
+              docker save hejje-server:ci | gzip -f > hejje-server-ci.tar.gz
+              printf 'Latest CI build from `%s` (run #%s).\n- Android APK: `hejje-debug.apk`\n- Server Docker image: `docker load -i hejje-server-ci.tar.gz`\n' "${GITHUB_SHA::7}" "${GITHUB_RUN_NUMBER}" > "$RUNNER_TEMP/ci-server-notes.md"
+              bash .github/scripts/publish-release.sh "ci-latest" "CI Latest Debug Build" "$RUNNER_TEMP/ci-server-notes.md" true hejje-server-ci.tar.gz
+            fi
           else
             echo "::warning::Docker daemon not available on this runner; skipping image build check."
           fi
