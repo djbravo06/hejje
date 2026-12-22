@@ -13,6 +13,7 @@ concurrency:
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   build:
@@ -91,11 +92,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SERVER_URL: ${{ github.server_url }}
+          REPO_OWNER: ${{ github.repository_owner }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk hejje-debug.apk
-          printf 'Latest CI debug APK from `%s` (run #%s).\n' "${GITHUB_SHA::7}" "${GITHUB_RUN_NUMBER}" > "$RUNNER_TEMP/ci-notes.md"
-          bash .github/scripts/publish-release.sh "ci-latest" "CI Latest Debug Build" "$RUNNER_TEMP/ci-notes.md" true hejje-debug.apk
-          printf 'Download APK: %s/%s/releases/download/ci-latest/hejje-debug.apk\n' "$SERVER_URL" "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
+          TAG="ci-${GITHUB_RUN_NUMBER}"
+          HOST="$(echo "$SERVER_URL" | sed -E 's#^https?://([^/]+).*#\1#')"
+          REGISTRY="$( [ "$HOST" = "github.com" ] && echo "ghcr.io" || echo "$HOST" )"
+          OWNER="$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
+          cp app/build/outputs/apk/debug/app-debug.apk "hejje-debug-${GITHUB_RUN_NUMBER}.apk"
+          printf 'CI build #%s from `%s`.\n\n- **Android APK:** `hejje-debug-%s.apk`\n- **Server Docker image:** `docker pull %s/%s/hejje-server:%s`\n' \
+            "${GITHUB_RUN_NUMBER}" "${GITHUB_SHA::7}" "${GITHUB_RUN_NUMBER}" "$REGISTRY" "$OWNER" "$TAG" > "$RUNNER_TEMP/ci-notes.md"
+          bash .github/scripts/publish-release.sh "$TAG" "CI Build #${GITHUB_RUN_NUMBER}" "$RUNNER_TEMP/ci-notes.md" true "hejje-debug-${GITHUB_RUN_NUMBER}.apk"
+          printf 'Download APK: %s/%s/releases/download/%s/hejje-debug-%s.apk\n' "$SERVER_URL" "$GITHUB_REPOSITORY" "$TAG" "$GITHUB_RUN_NUMBER" >> "$GITHUB_STEP_SUMMARY"
       - name: Unit tests and lint
         run: ./gradlew testDebugUnitTest lintDebug --stacktrace
       - name: Upload reports if something failed
@@ -112,11 +119,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          TAG="ci-${GITHUB_RUN_NUMBER}"
           if [ -d app/build/reports ] || [ -d app/build/test-results ]; then
-            tar -czf ci-reports.tar.gz app/build/reports app/build/test-results 2>/dev/null || true
-            if [ -f ci-reports.tar.gz ]; then
+            tar -czf "ci-reports-${GITHUB_RUN_NUMBER}.tar.gz" app/build/reports app/build/test-results 2>/dev/null || true
+            if [ -f "ci-reports-${GITHUB_RUN_NUMBER}.tar.gz" ]; then
               printf 'CI reports from `%s` (run #%s).\n' "${GITHUB_SHA::7}" "${GITHUB_RUN_NUMBER}" > "$RUNNER_TEMP/ci-notes.md"
-              bash .github/scripts/publish-release.sh "ci-latest" "CI Latest Debug Build" "$RUNNER_TEMP/ci-notes.md" true ci-reports.tar.gz || true
+              bash .github/scripts/publish-release.sh "$TAG" "CI Build #${GITHUB_RUN_NUMBER}" "$RUNNER_TEMP/ci-notes.md" true "ci-reports-${GITHUB_RUN_NUMBER}.tar.gz" || true
             fi
           fi
 
@@ -128,18 +136,32 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run server unit tests
         run: python3 -m unittest discover -s server -p 'test_*.py' -v
-      - name: Build Docker image
+      - name: Build and push Docker image
         env:
           GH_TOKEN: ${{ github.token }}
           SERVER_URL: ${{ github.server_url }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          BRANCH: ${{ github.ref_name }}
         run: |
-          if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-            docker build -t hejje-server:ci ./server
-            if [ "$SERVER_URL" != "https://github.com" ]; then
-              docker save hejje-server:ci | gzip -f > hejje-server-ci.tar.gz
-              printf 'Latest CI build from `%s` (run #%s).\n- Android APK: `hejje-debug.apk`\n- Server Docker image: `docker load -i hejje-server-ci.tar.gz`\n' "${GITHUB_SHA::7}" "${GITHUB_RUN_NUMBER}" > "$RUNNER_TEMP/ci-server-notes.md"
-              bash .github/scripts/publish-release.sh "ci-latest" "CI Latest Debug Build" "$RUNNER_TEMP/ci-server-notes.md" true hejje-server-ci.tar.gz
-            fi
-          else
-            echo "::warning::Docker daemon not available on this runner; skipping image build check."
+          if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+            echo "::warning::Docker daemon not available on this runner; skipping image build."
+            exit 0
+          fi
+          HOST="$(echo "$SERVER_URL" | sed -E 's#^https?://([^/]+).*#\1#')"
+          REGISTRY="$( [ "$HOST" = "github.com" ] && echo "ghcr.io" || echo "$HOST" )"
+          OWNER="$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
+          TAG="ci-${GITHUB_RUN_NUMBER}"
+          IMAGE="${REGISTRY}/${OWNER}/hejje-server"
+          docker build -t "${IMAGE}:${TAG}" ./server
+          # Push directly to the container registry on Forgejo / GitHub so you can `docker pull` it directly.
+          echo "$GH_TOKEN" | docker login "$REGISTRY" -u "${{ github.actor }}" --password-stdin || true
+          docker push "${IMAGE}:${TAG}" || echo "::warning::Registry push failed (check packages permission)."
+          if [ "$BRANCH" = "main" ]; then
+            docker tag "${IMAGE}:${TAG}" "${IMAGE}:latest"
+            docker push "${IMAGE}:latest" || true
+          fi
+          if [ "$SERVER_URL" != "https://github.com" ]; then
+            printf 'CI build #%s from `%s`.\n\n- **Android APK:** `hejje-debug-%s.apk`\n- **Server Docker image:** `docker pull %s:%s`\n' \
+              "${GITHUB_RUN_NUMBER}" "${GITHUB_SHA::7}" "${GITHUB_RUN_NUMBER}" "$IMAGE" "$TAG" > "$RUNNER_TEMP/ci-server-notes.md"
+            bash .github/scripts/publish-release.sh "$TAG" "CI Build #${GITHUB_RUN_NUMBER}" "$RUNNER_TEMP/ci-server-notes.md" true
           fi

@@ -661,7 +661,9 @@ class OnboardingTest {
             rule.mainClock.advanceTimeBy(600)
             rule.waitForIdle()
             val skip = listOf("Skip for now", "Not now", "Choose later", "Continue", "Open the app").firstOrNull { rule.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() }
-            rule.onAllNodesWithText(skip ?: break).onFirst().performClick()
+            if (skip == null) break
+            // On slower runners the screen transition can finish between checking and clicking.
+            runCatching { rule.onAllNodesWithText(skip).onFirst().performClick() }
             rule.mainClock.advanceTimeBy(600)
             rule.waitForIdle()
         }

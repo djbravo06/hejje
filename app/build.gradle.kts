@@ -165,6 +165,8 @@ val syncRobolectricJars by tasks.registering(Sync::class) {
 }
 tasks.withType<Test>().configureEach {
     dependsOn(syncRobolectricJars)
+    maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
+    forkEvery = 100
     systemProperty("robolectric.offline", "true")
     systemProperty("robolectric.dependency.dir", robolectricJars.get().asFile.absolutePath)
     // A failing test prints its whole stack trace in the build log.
