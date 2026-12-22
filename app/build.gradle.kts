@@ -83,6 +83,15 @@ android {
     tasks.matching { it.name == "mergeDebugAssets" }.configureEach {
         dependsOn("kspDebugKotlin")
     }
+    tasks.matching { it.name == "kspDebugKotlin" }.configureEach {
+        // Room writes schema JSONs via KSP arg outside Gradle's build cache; ensure 10.json exists.
+        outputs.doNotCacheIf("Room schema 10.json not committed") {
+            !file("$projectDir/schemas/com.canis.hejje.data.db.HejjeDb/10.json").exists()
+        }
+        outputs.upToDateWhen {
+            file("$projectDir/schemas/com.canis.hejje.data.db.HejjeDb/10.json").exists()
+        }
+    }
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
