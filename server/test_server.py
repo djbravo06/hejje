@@ -429,6 +429,37 @@ class HejjeServerTest(unittest.TestCase):
         self.assertEqual(len(detail["route"]), 3)
         self.assertIn("OwnTracks", detail["tags"])
 
+    def test_fuel_fill_up_log_tank_to_tank_mileage_and_delete(self) -> None:
+        # 1) Initial full tank at 10,000 km
+        f1 = {"vehicleId": 1, "at": "2026-01-01T10:00:00Z", "odometerKm": 10000, "liters": 30.0, "priceTotal": 3000, "currency": "INR", "fullTank": True, "station": "HP", "driverName": "Dad"}
+        # 2) Partial top-up at 10,200 km (10 L, Rs 1000)
+        f2 = {"vehicleId": 1, "at": "2026-01-05T10:00:00Z", "odometerKm": 10200, "liters": 10.0, "priceTotal": 1000, "currency": "INR", "fullTank": False, "station": "IOC", "driverName": "Arjun"}
+        # 3) Next full tank at 10,540 km (20 L, Rs 2000) -> 540 km / (10 + 20) L = 18.0 km/L, Rs 3000 / 540 km = 5.56/km
+        f3 = {"vehicleId": 1, "at": "2026-01-10T10:00:00Z", "odometerKm": 10540, "liters": 20.0, "priceTotal": 2000, "currency": "INR", "fullTank": True, "station": "HP", "driverName": "Dad"}
+
+        ids = []
+        for f in (f1, f2, f3):
+            code, _, raw = self._req("POST", "/api/fuel", body=json.dumps(f).encode(), headers={"Content-Type": "application/json"})
+            self.assertEqual(code, 200)
+            ids.append(json.loads(raw)["id"])
+
+        code, _, raw = self._req("GET", "/api/fuel?vehicleId=1")
+        self.assertEqual(code, 200)
+        data = json.loads(raw)
+        self.assertEqual(data["stats"]["fills"], 3)
+        self.assertAlmostEqual(data["stats"]["totalLiters"], 60.0, places=2)
+        self.assertAlmostEqual(data["stats"]["totalCost"], 6000.0, places=2)
+        self.assertAlmostEqual(data["stats"]["avgKmPerL"], 18.0, places=2)
+        self.assertAlmostEqual(data["stats"]["costPerKm"], 3000.0 / 540.0, places=2)
+        newest = data["entries"][0]
+        self.assertAlmostEqual(newest["mileageKmPerL"], 18.0, places=2)
+        self.assertAlmostEqual(newest["distanceKm"], 540.0, places=1)
+
+        code, _, raw = self._req("DELETE", f"/api/fuel/{ids[1]}")
+        self.assertEqual(code, 200)
+        self.assertTrue(json.loads(raw)["deleted"])
+        self.assertEqual(json.loads(self._req("GET", "/api/fuel?vehicleId=1")[2])["stats"]["fills"], 2)
+
     def test_put_get_delete_sha_and_traversal(self) -> None:
         payload = self._sample_trip("t1", 1700000000000, 1, "Arjun", "Pixel", "A", "B", [])
         sha = server.blob_sha(payload)

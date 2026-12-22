@@ -1,37 +1,83 @@
 name: Download APK
 
-# A manually requested development build, downloadable without opening an artifact ZIP.
+# A manually requested development build: optimised preview APK + matching server Docker image together.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   apk:
+    name: Preview APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Ensure tool cache exists
+        run: mkdir -p "${RUNNER_TOOL_CACHE:-/opt/hostedtoolcache}"
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
+      - name: Ensure Android SDK is installed
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME" ]; then
+            echo "Using existing ANDROID_HOME=$ANDROID_HOME"
+            exit 0
+          fi
+          if [ -d "/usr/local/lib/android/sdk" ]; then
+            SDK="/usr/local/lib/android/sdk"
+          else
+            SDK="$HOME/android-sdk"
+            mkdir -p "$SDK/cmdline-tools"
+            if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+              curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip -o /tmp/cmdline-tools.zip
+              rm -rf /tmp/cmdline-tools-unpack && mkdir -p /tmp/cmdline-tools-unpack
+              if command -v unzip >/dev/null 2>&1; then
+                unzip -q /tmp/cmdline-tools.zip -d /tmp/cmdline-tools-unpack
+              else
+                python3 -c "import zipfile; zipfile.ZipFile('/tmp/cmdline-tools.zip').extractall('/tmp/cmdline-tools-unpack')"
+              fi
+              rm -rf "$SDK/cmdline-tools/latest"
+              mv /tmp/cmdline-tools-unpack/cmdline-tools "$SDK/cmdline-tools/latest"
+              chmod +x "$SDK/cmdline-tools/latest/bin/"*
+              rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-tools-unpack
+            fi
+            (yes || true) | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses >/dev/null
+            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platform-tools" "platforms;android-37"
+          fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
       - uses: gradle/actions/setup-gradle@v4
       - name: Build installable preview APK (optimised, debug-signed)
         run: ./gradlew assemblePreview --stacktrace
       - name: Keep a copy in Actions
+        if: github.server_url == 'https://github.com'
         uses: actions/upload-artifact@v4
         with:
           name: hejje-debug-${{ github.run_number }}-${{ github.run_attempt }}
           path: app/build/outputs/apk/preview/app-preview.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Keep a copy in Actions (Forgejo)
+        if: github.server_url != 'https://github.com'
+        uses: actions/upload-artifact@v3
+        with:
+          name: hejje-debug-${{ github.run_number }}-${{ github.run_attempt }}
+          path: app/build/outputs/apk/preview/app-preview.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Publish direct APK download
+        if: github.server_url == 'https://github.com'
         env:
           GH_TOKEN: ${{ github.token }}
+          SERVER_URL: ${{ github.server_url }}
         run: |
           TAG="debug-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           cp app/build/outputs/apk/preview/app-preview.apk hejje-debug.apk
@@ -51,5 +97,15 @@ jobs:
             --title "Hejje debug build ${GITHUB_RUN_NUMBER}" \
             --notes-file "$RUNNER_TEMP/apk-notes.md" \
             --prerelease
-          printf 'Download APK: https://github.com/%s/releases/download/%s/hejje-debug.apk\n' \
-            "$GITHUB_REPOSITORY" "$TAG" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Download APK: %s/%s/releases/download/%s/hejje-debug.apk\n' \
+            "$SERVER_URL" "$GITHUB_REPOSITORY" "$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+  server-image:
+    uses: ./.github/workflows/docker-server.yml
+    with:
+      version: preview-${{ github.run_number }}
+      prerelease: true
+      push: true
+    permissions:
+      contents: read
+      packages: write

@@ -43,7 +43,9 @@ jobs:
           if [ "${#KEYSTORE_PASSWORD}" -lt 16 ]; then echo "::error::KEYSTORE_PASSWORD must be at least 16 characters, because the backup file is protected only by it."; exit 1; fi
           if [ -z "$SETUP_TOKEN" ]; then echo "::error::Add the SETUP_TOKEN secret first."; exit 1; fi
 
-      - uses: actions/setup-java@v4
+      - name: Ensure tool cache exists
+        run: mkdir -p "${RUNNER_TOOL_CACHE:-/opt/hostedtoolcache}"
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -64,8 +66,17 @@ jobs:
         run: base64 -w 0 hejje-release.keystore | gh secret set KEYSTORE_BASE64 --repo "$GITHUB_REPOSITORY"
 
       - name: Offer the backup copy (available for 1 day)
+        if: github.server_url == 'https://github.com'
         id: backup
         uses: actions/upload-artifact@v4
+        with:
+          name: hejje-signing-key-backup
+          path: hejje-release.keystore
+          retention-days: 1
+          if-no-files-found: error
+      - name: Offer the backup copy (available for 1 day, Forgejo)
+        if: github.server_url != 'https://github.com'
+        uses: actions/upload-artifact@v3
         with:
           name: hejje-signing-key-backup
           path: hejje-release.keystore
@@ -75,10 +86,11 @@ jobs:
       - name: Show the backup and next step
         env:
           BACKUP_URL: ${{ steps.backup.outputs.artifact-url }}
+          SERVER_URL: ${{ github.server_url }}
         run: |
           {
             echo 'Signing is set up. Download your encrypted backup within one day:'
-            printf '\n[Download signing-key backup](%s)\n' "$BACKUP_URL"
+            if [ -n "$BACKUP_URL" ]; then printf '\n[Download signing-key backup](%s)\n' "$BACKUP_URL"; fi
             echo 'Keep the backup and password safe, then delete SETUP_TOKEN and revoke its temporary token.'
-            printf '\n[Run Release](https://github.com/%s/actions/workflows/release.yml) to publish an installable APK.\n' "$GITHUB_REPOSITORY"
+            printf '\n[Run Release](%s/%s/actions/workflows/release.yml) to publish an installable APK.\n' "$SERVER_URL" "$GITHUB_REPOSITORY"
           } >> "$GITHUB_STEP_SUMMARY"

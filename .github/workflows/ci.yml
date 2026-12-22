@@ -1,6 +1,6 @@
 name: CI
 
-# Every push and pull request: build, run the unit tests and lint.
+# Every push and pull request: build the Android APK + run tests & lint, AND test & build the server Docker image together.
 on:
   workflow_dispatch:
   push:
@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   build:
+    name: Android app (APK, tests, lint)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -96,3 +97,19 @@ jobs:
             app/build/reports
             app/build/test-results
           retention-days: 7
+
+  server:
+    name: Homelab server (tests & Docker image)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run server unit tests
+        run: python3 -m unittest discover -s server -p 'test_*.py' -v
+      - name: Build Docker image
+        run: |
+          if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+            docker build -t hejje-server:ci ./server
+          else
+            echo "::warning::Docker daemon not available on this runner; skipping image build check."
+          fi

@@ -191,11 +191,12 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.name }}
           TAG: ${{ steps.version.outputs.tag }}
+          SERVER_URL: ${{ github.server_url }}
         run: |
-          printf '[Download Hejje Guruthu %s APK](https://github.com/%s/releases/download/%s/hejje-%s.apk)\n\n' \
-            "$VERSION" "$GITHUB_REPOSITORY" "$TAG" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
-          printf '[Play Store bundle (.aab)](https://github.com/%s/releases/download/%s/hejje-%s.aab)\n' \
-            "$GITHUB_REPOSITORY" "$TAG" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          printf '[Download Hejje Guruthu %s APK](%s/%s/releases/download/%s/hejje-%s.apk)\n\n' \
+            "$VERSION" "$SERVER_URL" "$GITHUB_REPOSITORY" "$TAG" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          printf '[Play Store bundle (.aab)](%s/%s/releases/download/%s/hejje-%s.aab)\n' \
+            "$SERVER_URL" "$GITHUB_REPOSITORY" "$TAG" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   server-image:
     needs: release

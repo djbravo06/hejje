@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: obd-release
@@ -24,6 +25,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      version: ${{ steps.version.outputs.name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -140,6 +143,18 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.name }}
           TAG: ${{ steps.version.outputs.tag }}
+          SERVER_URL: ${{ github.server_url }}
         run: |
-          printf '[Download Hejje OBD %s APK](https://github.com/%s/releases/download/%s/hejje-obd-%s.apk)\n' \
-            "$VERSION" "$GITHUB_REPOSITORY" "$TAG" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          printf '[Download Hejje OBD %s APK](%s/%s/releases/download/%s/hejje-obd-%s.apk)\n' \
+            "$VERSION" "$SERVER_URL" "$GITHUB_REPOSITORY" "$TAG" "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+
+  server-image:
+    needs: release
+    uses: ./.github/workflows/docker-server.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
+      prerelease: true
+      push: true
+    permissions:
+      contents: read
+      packages: write

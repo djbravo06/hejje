@@ -254,6 +254,7 @@
       <button class="tab active" data-tab="overview">Overview</button>
       <button class="tab" data-tab="vehicles">Vehicles</button>
       <button class="tab" data-tab="trips">Trips</button>
+      <button class="tab" data-tab="fuel">Fuel log</button>
       <button class="tab" data-tab="devices">Drivers &amp; phones</button>
       <button class="tab" data-tab="settings">Files &amp; settings</button>
     </div>
@@ -306,6 +307,69 @@
         <div id="tripsList"></div>
       </div>
       <div id="tripDetailPane" class="hidden"></div>
+    </section>
+
+    <!-- Fuel Fill-up Log Tab -->
+    <section id="tab-fuel" class="hidden">
+      <div class="row between" style="margin-bottom:12px">
+        <div class="row">
+          <select id="fuelFilterVehicle" style="width:auto;min-width:180px"><option value="">All vehicles</option></select>
+        </div>
+      </div>
+      <div class="stats-grid" id="fuelStats"></div>
+      <div class="card">
+        <h2>Add fill-up</h2>
+        <p class="muted" style="margin-top:0;font-size:13px">Log litres/kg, odometer, and price whenever you refuel. Tank-to-tank mileage is computed automatically between full-tank stops.</p>
+        <form id="fuelForm">
+          <div class="filters" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr))">
+            <div class="field" style="margin:0">
+              <label class="flabel" for="fuelVehicle">Vehicle</label>
+              <select id="fuelVehicle" required></select>
+            </div>
+            <div class="field" style="margin:0">
+              <label class="flabel" for="fuelDate">Date</label>
+              <input type="text" id="fuelDate" placeholder="YYYY-MM-DD" required>
+            </div>
+            <div class="field" style="margin:0">
+              <label class="flabel" for="fuelOdom">Odometer (km)</label>
+              <input type="text" id="fuelOdom" inputmode="decimal" placeholder="e.g. 24580">
+            </div>
+            <div class="field" style="margin:0">
+              <label class="flabel" for="fuelLiters">Fuel (L or kg)</label>
+              <input type="text" id="fuelLiters" inputmode="decimal" placeholder="e.g. 32.5" required>
+            </div>
+            <div class="field" style="margin:0">
+              <label class="flabel" for="fuelPrice">Total price</label>
+              <input type="text" id="fuelPrice" inputmode="decimal" placeholder="e.g. 3300">
+            </div>
+            <div class="field" style="margin:0">
+              <label class="flabel" for="fuelCurrency">Currency</label>
+              <input type="text" id="fuelCurrency" value="INR" maxlength="6">
+            </div>
+            <div class="field" style="margin:0">
+              <label class="flabel" for="fuelStation">Station</label>
+              <input type="text" id="fuelStation" placeholder="e.g. IndianOil">
+            </div>
+            <div class="field" style="margin:0">
+              <label class="flabel" for="fuelDriver">Driver</label>
+              <input type="text" id="fuelDriver" placeholder="e.g. Arjun or Dad">
+            </div>
+          </div>
+          <div class="row between" style="margin-top:12px">
+            <label class="row" style="cursor:pointer;font-size:14px">
+              <input type="checkbox" id="fuelFull" checked>
+              <span>Full tank fill-up</span>
+            </label>
+            <button type="submit">Save fill-up</button>
+          </div>
+          <div class="okmsg hidden" id="fuelOk"></div>
+          <div class="err hidden" id="fuelErr"></div>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Fill-up history</h2>
+        <div id="fuelTable"></div>
+      </div>
     </section>
 
     <!-- Drivers & Devices Tab -->
@@ -530,12 +594,13 @@ function showOnly(id) {
 function switchTab(name) {
   state.currentTab = name;
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
-  ['overview', 'vehicles', 'trips', 'devices', 'settings'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== name));
+  ['overview', 'vehicles', 'trips', 'fuel', 'devices', 'settings'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== name));
   if (name === 'trips') {
     $('tripDetailPane').classList.add('hidden');
     $('tripsListPane').classList.remove('hidden');
     loadTrips();
   }
+  if (name === 'fuel') loadFuel();
 }
 
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
@@ -644,6 +709,16 @@ async function loadAll() {
     summary.vehicles.map(v => '<option value="' + v.id + '">' + esc(v.name || v.kind) + '</option>').join('');
   gv.value = prevG;
 
+  const ffv = $('fuelFilterVehicle'), prevFFV = ffv.value;
+  ffv.innerHTML = '<option value="">All vehicles</option>' +
+    summary.vehicles.map(v => '<option value="' + v.id + '">' + esc(v.name || v.kind) + '</option>').join('');
+  ffv.value = prevFFV;
+
+  const fuv = $('fuelVehicle'), prevFUV = fuv.value;
+  fuv.innerHTML = summary.vehicles.map(v => '<option value="' + v.id + '">' + esc(v.name || v.kind) + '</option>').join('');
+  if (prevFUV) fuv.value = prevFUV;
+  if (!$('fuelDate').value) $('fuelDate').value = new Date().toISOString().slice(0, 10);
+
   const fd = $('fDriver'), prevD = fd.value;
   fd.innerHTML = '<option value="">All drivers</option>' +
     summary.drivers.map(d => '<option value="' + esc(d.name) + '">' + esc(d.name) + ' (' + d.tripCount + ')</option>').join('');
@@ -702,8 +777,94 @@ async function loadAll() {
   }
 
   if (state.currentTab === 'trips') loadTrips();
+  if (state.currentTab === 'fuel') loadFuel();
   loadLive();
 }
+
+function fmtMoney(val, cur) {
+  if (val == null || !isFinite(val)) return '—';
+  const sym = cur === 'INR' ? '₹' : (cur === 'USD' ? '$' : (cur === 'EUR' ? '€' : (cur + ' ')));
+  return sym + Number(val).toFixed(val >= 100 ? 0 : 2);
+}
+
+async function loadFuel() {
+  const vid = $('fuelFilterVehicle').value;
+  const qs = vid ? ('?vehicleId=' + encodeURIComponent(vid)) : '';
+  const data = await api('/api/fuel' + qs).then(r => r.json());
+  const st = data.stats || {};
+  const cur = st.currency || 'INR';
+  const costDist = st.costPerKm != null
+    ? (isMiles() ? fmtMoney(st.costPerKm * 1.609344, cur) + '/mi' : fmtMoney(st.costPerKm, cur) + '/km')
+    : '—';
+  $('fuelStats').innerHTML = [
+    ['Real mileage', st.avgKmPerL != null ? fmtEcon(st.avgKmPerL, 'L') : 'Need 2 full tanks'],
+    ['Total fuel', Number(st.totalLiters || 0).toFixed(1) + ' L'],
+    ['Total spent', st.totalCost > 0 ? fmtMoney(st.totalCost, cur) : '—'],
+    ['Cost / dist', costDist],
+  ].map(([l, v]) => '<div class="stat"><div class="label">' + esc(l) + '</div><div class="value" style="font-size:20px">' + esc(v) + '</div></div>').join('');
+
+  const entries = data.entries || [];
+  if (!entries.length) {
+    $('fuelTable').innerHTML = '<div class="muted">No fill-ups logged yet.</div>';
+    return;
+  }
+  const tbl = document.createElement('table');
+  tbl.innerHTML = '<thead><tr><th>Date</th><th>Vehicle</th><th>Odometer</th><th>Fuel</th><th>Price</th><th>Mileage</th><th></th></tr></thead><tbody></tbody>';
+  const tb = tbl.querySelector('tbody');
+  for (const e of entries) {
+    const tr = document.createElement('tr');
+    const del = document.createElement('button');
+    del.className = 'secondary sm'; del.textContent = 'Delete';
+    del.onclick = async () => {
+      await api('/api/fuel/' + e.id, { method: 'DELETE' });
+      loadFuel();
+    };
+    const meta = [e.station, e.driverName].filter(Boolean).join(' · ');
+    tr.innerHTML = '<td>' + esc(fmtDate(e.at)) + (meta ? '<div class="muted" style="font-size:12px">' + esc(meta) + '</div>' : '') + '</td>' +
+      '<td><span class="pill accent">' + esc(e.vehicleName) + '</span></td>' +
+      '<td>' + (e.odometerKm != null ? esc(e.odometerKm.toFixed(0) + ' km') : '—') + '</td>' +
+      '<td>' + esc(e.liters.toFixed(2)) + (e.fullTank ? ' <span class="muted" style="font-size:11px">full</span>' : ' <span class="muted" style="font-size:11px">partial</span>') + '</td>' +
+      '<td>' + (e.priceTotal != null ? esc(fmtMoney(e.priceTotal, e.currency)) : '—') + '</td>' +
+      '<td>' + (e.mileageKmPerL != null ? '<span class="pill ok">' + esc(fmtEcon(e.mileageKmPerL, 'L')) + '</span>' : '<span class="muted">—</span>') + '</td><td></td>';
+    tr.lastChild.appendChild(del);
+    tb.appendChild(tr);
+  }
+  $('fuelTable').innerHTML = '';
+  $('fuelTable').appendChild(tbl);
+}
+
+$('fuelFilterVehicle').addEventListener('change', () => loadFuel().catch(() => {}));
+$('fuelForm').onsubmit = async e => {
+  e.preventDefault();
+  $('fuelOk').classList.add('hidden');
+  $('fuelErr').classList.add('hidden');
+  try {
+    const liters = parseFloat($('fuelLiters').value.replace(',', '.'));
+    const odomRaw = $('fuelOdom').value.trim().replace(',', '.');
+    const priceRaw = $('fuelPrice').value.trim().replace(',', '.');
+    const payload = {
+      vehicleId: Number($('fuelVehicle').value || 1),
+      at: $('fuelDate').value.trim() ? ($('fuelDate').value.trim() + 'T12:00:00Z') : undefined,
+      liters,
+      fullTank: $('fuelFull').checked,
+      currency: $('fuelCurrency').value.trim() || 'INR',
+      station: $('fuelStation').value.trim(),
+      driverName: $('fuelDriver').value.trim(),
+    };
+    if (odomRaw) payload.odometerKm = parseFloat(odomRaw);
+    if (priceRaw) payload.priceTotal = parseFloat(priceRaw);
+    await api('/api/fuel', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    $('fuelLiters').value = '';
+    $('fuelPrice').value = '';
+    $('fuelOdom').value = '';
+    $('fuelOk').textContent = 'Fill-up saved.';
+    $('fuelOk').classList.remove('hidden');
+    await loadFuel();
+  } catch (err) {
+    $('fuelErr').textContent = err.message;
+    $('fuelErr').classList.remove('hidden');
+  }
+};
 
 let liveTimer = null;
 function startLivePoll() {

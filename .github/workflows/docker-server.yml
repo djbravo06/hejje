@@ -1,7 +1,8 @@
 name: Server Docker Image
 
-# Builds and publishes the multi-arch Hejje homelab server Docker image to GHCR.
-# Called automatically by release.yml on every new release, or run manually from Actions.
+# Builds (and optionally pushes) the multi-arch Hejje homelab server Docker image.
+# Publishes to GHCR on GitHub or the built-in container registry on Forgejo.
+# Called automatically by release.yml, obd-release.yml, and download-apk.yml.
 on:
   workflow_call:
     inputs:
@@ -14,6 +15,11 @@ on:
         required: false
         type: boolean
         default: false
+      push:
+        description: "Push image to the container registry"
+        required: false
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       version:
@@ -23,6 +29,11 @@ on:
         default: dev
       prerelease:
         description: "Skip updating the 'latest' tag"
+        required: false
+        type: boolean
+        default: true
+      push:
+        description: "Push image to the container registry"
         required: false
         type: boolean
         default: true
@@ -38,58 +49,89 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set image name and tags
+      - name: Run server unit tests
+        run: python3 -m unittest discover -s server -p 'test_*.py' -v
+
+      - name: Determine registry, image name and tags
         id: meta
         env:
           RAW_VERSION: ${{ inputs.version }}
           IS_PRE: ${{ inputs.prerelease }}
+          SERVER_URL: ${{ github.server_url }}
           REPO_OWNER: ${{ github.repository_owner }}
         run: |
+          HOST="$(echo "$SERVER_URL" | sed -E 's#^https?://([^/]+).*#\1#')"
+          if [ "$HOST" = "github.com" ]; then
+            REGISTRY="ghcr.io"
+          else
+            REGISTRY="$HOST"
+          fi
           OWNER="$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
-          IMAGE="ghcr.io/${OWNER}/hejje-server"
+          IMAGE="${REGISTRY}/${OWNER}/hejje-server"
           VERSION="${RAW_VERSION#v}"
           TAGS="${IMAGE}:${VERSION}"
           if echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' && [ "$IS_PRE" != "true" ]; then
             MAJOR_MINOR="$(echo "$VERSION" | cut -d. -f1,2)"
             TAGS="${TAGS},${IMAGE}:${MAJOR_MINOR},${IMAGE}:latest"
           fi
+          echo "registry=$REGISTRY" >> "$GITHUB_OUTPUT"
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - name: Check Docker availability
+        id: docker
+        run: |
+          if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Docker daemon is not available on this runner; skipping image build."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Log in to GitHub Container Registry
+      - if: steps.docker.outputs.available == 'true'
+        uses: docker/setup-qemu-action@v3
+      - if: steps.docker.outputs.available == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to container registry
+        if: steps.docker.outputs.available == 'true' && inputs.push != false
         uses: docker/login-action@v3
         with:
-          registry: ghcr.io
+          registry: ${{ steps.meta.outputs.registry }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push multi-arch image
+        if: steps.docker.outputs.available == 'true'
         uses: docker/build-push-action@v6
         with:
           context: ./server
           file: ./server/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
+          platforms: ${{ inputs.push != false && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          push: ${{ inputs.push != false }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: |
             org.opencontainers.image.title=Hejje Homelab Server
             org.opencontainers.image.description=Self-hosted multi-device sync server and web dashboard for Hejje Guruthu
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: ${{ github.server_url == 'https://github.com' && 'type=gha' || '' }}
+          cache-to: ${{ github.server_url == 'https://github.com' && 'type=gha,mode=max' || '' }}
 
       - name: Summary
+        if: steps.docker.outputs.available == 'true'
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
+          PUSHED: ${{ inputs.push }}
         run: |
           {
             echo "### Homelab server Docker image"
             echo ""
-            echo "Published tags:"
+            if [ "$PUSHED" = "false" ]; then
+              echo "Built (not pushed):"
+            else
+              echo "Published tags:"
+            fi
             echo "$TAGS" | tr ',' '\n' | sed 's/^/- `/' | sed 's/$/`/'
           } >> "$GITHUB_STEP_SUMMARY"

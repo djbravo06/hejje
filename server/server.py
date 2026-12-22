@@ -976,6 +976,21 @@ class HomelabStore:
                 UNIQUE(device_id, t)
             );
             CREATE INDEX IF NOT EXISTS idx_tracker_device_t ON tracker_points(device_id, t);
+
+            CREATE TABLE IF NOT EXISTS fuel_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                vehicle_id INTEGER NOT NULL,
+                at INTEGER NOT NULL,
+                odometer_km REAL,
+                liters REAL NOT NULL,
+                price_total REAL,
+                currency TEXT NOT NULL DEFAULT 'INR',
+                full_tank INTEGER NOT NULL DEFAULT 1,
+                station TEXT,
+                note TEXT,
+                driver_name TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_fuel_vehicle_at ON fuel_logs(vehicle_id, at);
             """
         )
         # Upgrade older DBs created before driver_name column existed.
@@ -1566,6 +1581,158 @@ class HomelabStore:
             self._prune_live()
             return sorted(self._live.values(), key=lambda x: int(x.get("updatedAt") or 0), reverse=True)
 
+    # ---- Fuel fill-up log (tank-to-tank real-world mileage) ----
+
+    def add_fuel_log(self, payload: dict[str, Any]) -> dict[str, Any]:
+        liters = finite_or_none(payload.get("liters"))
+        if liters is None or liters <= 0:
+            raise ValueError("Fuel amount must be greater than 0")
+        vid_raw = payload.get("vehicleId", 1)
+        try:
+            vehicle_id = int(vid_raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Invalid vehicleId") from exc
+        at_raw = payload.get("at")
+        at_ms = int(at_raw) if isinstance(at_raw, (int, float)) else (_parse_iso_ms(str(at_raw)) if at_raw else None)
+        if not at_ms:
+            at_ms = now_ms()
+        odom = finite_or_none(payload.get("odometerKm"))
+        if odom is not None and odom < 0:
+            raise ValueError("Odometer cannot be negative")
+        price_total = finite_or_none(payload.get("priceTotal"))
+        if price_total is not None and price_total < 0:
+            raise ValueError("Price cannot be negative")
+        currency = str(payload.get("currency") or "INR").strip().upper()[:8] or "INR"
+        full_tank = 1 if payload.get("fullTank", True) else 0
+        station = str(payload.get("station") or "").strip()[:120] or None
+        note = str(payload.get("note") or "").strip()[:240] or None
+        driver_name = str(payload.get("driverName") or "").strip()[:80] or None
+
+        with self._lock:
+            cur = self._conn.execute(
+                "INSERT INTO fuel_logs(vehicle_id, at, odometer_km, liters, price_total, currency, full_tank, station, note, driver_name) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (vehicle_id, at_ms, odom, round(liters, 3), round(price_total, 2) if price_total is not None else None, currency, full_tank, station, note, driver_name),
+            )
+            row_id = int(cur.lastrowid)
+            self._log_event(None, driver_name or "Fuel log", "fuel", f"{liters:.2f} L/kg (vehicle {vehicle_id})")
+            self._conn.commit()
+        return {"ok": True, "id": row_id}
+
+    def delete_fuel_log(self, entry_id: int) -> bool:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM fuel_logs WHERE id = ?", (entry_id,))
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def list_fuel_logs(self, vehicle_id: int | None = None) -> dict[str, Any]:
+        """Return fuel fill-ups with accurate tank-to-tank mileage computed between full-tank stops."""
+        with self._lock:
+            meta = self._meta()
+            v_map = {v["id"]: (v.get("name") or v.get("kind", "CAR").title()) for v in meta["vehicles"]}
+            if vehicle_id is not None:
+                rows = self._conn.execute(
+                    "SELECT * FROM fuel_logs WHERE vehicle_id = ? ORDER BY at ASC, id ASC", (vehicle_id,)
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM fuel_logs ORDER BY vehicle_id ASC, at ASC, id ASC"
+                ).fetchall()
+
+        # Group by vehicle and sort chronologically / by odometer for accurate tank-to-tank math
+        by_v: dict[int, list[dict[str, Any]]] = {}
+        for r in rows:
+            entry = {
+                "id": int(r["id"]),
+                "vehicleId": int(r["vehicle_id"]),
+                "vehicleName": v_map.get(int(r["vehicle_id"]), f"Vehicle {r['vehicle_id']}"),
+                "at": int(r["at"]),
+                "odometerKm": finite_or_none(r["odometer_km"]),
+                "liters": round(float(r["liters"]), 3),
+                "priceTotal": round(float(r["price_total"]), 2) if r["price_total"] is not None else None,
+                "currency": str(r["currency"] or "INR"),
+                "fullTank": bool(r["full_tank"]),
+                "station": r["station"] or "",
+                "note": r["note"] or "",
+                "driverName": r["driver_name"] or "",
+                "distanceKm": None,
+                "mileageKmPerL": None,
+                "costPerKm": None,
+            }
+            by_v.setdefault(entry["vehicleId"], []).append(entry)
+
+        all_entries: list[dict[str, Any]] = []
+        total_liters = 0.0
+        total_cost = 0.0
+        tracked_dist_km = 0.0
+        tracked_liters = 0.0
+        tracked_cost = 0.0
+        currency = "INR"
+        by_vehicle_stats: dict[str, dict[str, Any]] = {}
+
+        for vid, items in by_v.items():
+            items.sort(key=lambda e: (e["odometerKm"] if e["odometerKm"] is not None else float("inf"), e["at"], e["id"]))
+            prev_full_odom: float | None = None
+            pending_liters = 0.0
+            pending_cost = 0.0
+            v_liters = 0.0
+            v_cost = 0.0
+            v_dist = 0.0
+            v_tracked_l = 0.0
+            v_tracked_c = 0.0
+            for e in items:
+                currency = e["currency"]
+                v_liters += e["liters"]
+                total_liters += e["liters"]
+                if e["priceTotal"] is not None:
+                    v_cost += e["priceTotal"]
+                    total_cost += e["priceTotal"]
+                if prev_full_odom is not None:
+                    pending_liters += e["liters"]
+                    if e["priceTotal"] is not None:
+                        pending_cost += e["priceTotal"]
+                if e["fullTank"] and e["odometerKm"] is not None:
+                    if prev_full_odom is not None and e["odometerKm"] > prev_full_odom and pending_liters > 0:
+                        dist = e["odometerKm"] - prev_full_odom
+                        e["distanceKm"] = round(dist, 1)
+                        e["mileageKmPerL"] = round(dist / pending_liters, 2)
+                        if pending_cost > 0:
+                            e["costPerKm"] = round(pending_cost / dist, 2)
+                        v_dist += dist
+                        v_tracked_l += pending_liters
+                        v_tracked_c += pending_cost
+                        tracked_dist_km += dist
+                        tracked_liters += pending_liters
+                        tracked_cost += pending_cost
+                    prev_full_odom = e["odometerKm"]
+                    pending_liters = 0.0
+                    pending_cost = 0.0
+                all_entries.append(e)
+
+            by_vehicle_stats[str(vid)] = {
+                "vehicleId": vid,
+                "vehicleName": v_map.get(vid, f"Vehicle {vid}"),
+                "fills": len(items),
+                "totalLiters": round(v_liters, 2),
+                "totalCost": round(v_cost, 2),
+                "avgKmPerL": round(v_dist / v_tracked_l, 2) if (v_dist > 0 and v_tracked_l > 0) else None,
+                "costPerKm": round(v_tracked_c / v_dist, 2) if (v_dist > 0 and v_tracked_c > 0) else None,
+            }
+
+        all_entries.sort(key=lambda e: (e["at"], e["id"]), reverse=True)
+        return {
+            "entries": all_entries,
+            "stats": {
+                "fills": len(all_entries),
+                "totalLiters": round(total_liters, 2),
+                "totalCost": round(total_cost, 2),
+                "avgKmPerL": round(tracked_dist_km / tracked_liters, 2) if (tracked_dist_km > 0 and tracked_liters > 0) else None,
+                "costPerKm": round(tracked_cost / tracked_dist_km, 2) if (tracked_dist_km > 0 and tracked_cost > 0) else None,
+                "currency": currency,
+                "byVehicle": by_vehicle_stats,
+            },
+        }
+
     def devices(self) -> list[dict[str, Any]]:
         with self._lock:
             rows = self._conn.execute(
@@ -2073,6 +2240,12 @@ def make_handler(store: HomelabStore) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.OK, {"live": store.get_live()})
                 return
 
+            if path == "/api/fuel":
+                vid_raw = (qs.get("vehicleId") or [None])[0]
+                vid = int(vid_raw) if (vid_raw is not None and re.match(r"^-?\d+$", vid_raw)) else None
+                self._send_json(HTTPStatus.OK, store.list_fuel_logs(vid))
+                return
+
             if path == "/api/data/trips":
                 vid_raw = (qs.get("vehicleId") or [None])[0]
                 vid = int(vid_raw) if (vid_raw is not None and re.match(r"^-?\d+$", vid_raw)) else None
@@ -2152,6 +2325,16 @@ def make_handler(store: HomelabStore) -> type[BaseHTTPRequestHandler]:
         def do_DELETE(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path
+            if path.startswith("/api/fuel/"):
+                if not self._require_auth():
+                    return
+                raw_id = path[len("/api/fuel/"):].strip("/")
+                if not raw_id.isdigit():
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid fuel log id"})
+                    return
+                deleted = store.delete_fuel_log(int(raw_id))
+                self._send_json(HTTPStatus.OK, {"deleted": deleted, "id": int(raw_id)})
+                return
             if not path.startswith("/api/files/"):
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
                 return
@@ -2213,6 +2396,16 @@ def make_handler(store: HomelabStore) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                     return
                 self._send_json(HTTPStatus.OK, {"ok": True, **store.config.public()})
+                return
+
+            if path == "/api/fuel":
+                body = self._read_json(64 * 1024)
+                if body is None:
+                    return
+                try:
+                    self._send_json(HTTPStatus.OK, store.add_fuel_log(body))
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                 return
 
             if path == "/api/devices/register":
