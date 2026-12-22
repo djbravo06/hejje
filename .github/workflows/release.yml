@@ -105,8 +105,15 @@ jobs:
 
       # A failing test's full error, to download from the run's page (kept a week).
       - name: Keep the test results when a test fails
-        if: failure()
+        if: failure() && github.server_url == 'https://github.com'
         uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: app/build/test-results/testDebugUnitTest/
+          retention-days: 7
+      - name: Keep the test results when a test fails (Forgejo)
+        if: failure() && github.server_url != 'https://github.com'
+        uses: actions/upload-artifact@v3
         with:
           name: test-results
           path: app/build/test-results/testDebugUnitTest/
