@@ -1,8 +1,8 @@
 name: Server Docker Image
 
-# Builds (and optionally pushes) the multi-arch Hejje homelab server Docker image.
-# Publishes to GHCR on GitHub or the built-in container registry on Forgejo.
-# Called automatically by release.yml, obd-release.yml, and download-apk.yml.
+# Builds and publishes the multi-arch Hejje homelab server Docker image to the container registry
+# (GHCR on GitHub, built-in registry on Forgejo) and optionally uploads a loadable .tar.gz image
+# asset directly to the matching Release.
 on:
   workflow_call:
     inputs:
@@ -20,6 +20,11 @@ on:
         required: false
         type: boolean
         default: true
+      release_tag:
+        description: "If set, also attach hejje-server-<version>.tar.gz to this Release tag"
+        required: false
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       version:
@@ -37,9 +42,14 @@ on:
         required: false
         type: boolean
         default: true
+      release_tag:
+        description: "Optional Release tag to attach the .tar.gz image to"
+        required: false
+        type: string
+        default: ""
 
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 jobs:
@@ -119,11 +129,43 @@ jobs:
           cache-from: ${{ github.server_url == 'https://github.com' && 'type=gha' || '' }}
           cache-to: ${{ github.server_url == 'https://github.com' && 'type=gha,mode=max' || '' }}
 
+      - name: Export loadable Docker image tarball for Release
+        if: steps.docker.outputs.available == 'true' && inputs.release_tag != ''
+        uses: docker/build-push-action@v6
+        with:
+          context: ./server
+          file: ./server/Dockerfile
+          platforms: linux/amd64
+          push: false
+          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+          outputs: type=docker,dest=${{ runner.temp }}/hejje-server.tar
+
+      - name: Attach Docker image tarball to Release
+        if: steps.docker.outputs.available == 'true' && inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ inputs.release_tag }}
+          IMAGE: ${{ steps.meta.outputs.image }}
+          IS_PRE: ${{ inputs.prerelease }}
+        run: |
+          TAR_GZ="hejje-server-${VERSION}.tar.gz"
+          gzip -f "${RUNNER_TEMP}/hejje-server.tar"
+          mv "${RUNNER_TEMP}/hejje-server.tar.gz" "$TAR_GZ"
+          cat > "${RUNNER_TEMP}/server-notes.md" <<NOTES
+          Includes the self-hosted Hejje server Docker image:
+          - Registry pull: \`docker pull ${IMAGE}:${VERSION}\`
+          - Offline load: \`docker load -i ${TAR_GZ}\`
+          NOTES
+          bash .github/scripts/publish-release.sh "$TAG" "Hejje ${VERSION}" "${RUNNER_TEMP}/server-notes.md" "$IS_PRE" "$TAR_GZ"
+
       - name: Summary
         if: steps.docker.outputs.available == 'true'
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
           PUSHED: ${{ inputs.push }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
           {
             echo "### Homelab server Docker image"
@@ -134,4 +176,8 @@ jobs:
               echo "Published tags:"
             fi
             echo "$TAGS" | tr ',' '\n' | sed 's/^/- `/' | sed 's/$/`/'
+            if [ -n "$RELEASE_TAG" ]; then
+              echo ""
+              echo "Also attached \`hejje-server-${VERSION}.tar.gz\` to Release \`${RELEASE_TAG}\`."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

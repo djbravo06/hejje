@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 40
     outputs:
       version: ${{ steps.version.outputs.name }}
+      tag: ${{ steps.version.outputs.tag }}
       is_prerelease: ${{ steps.version.outputs.prerelease != '' }}
     steps:
       - uses: actions/checkout@v4
@@ -166,14 +167,26 @@ jobs:
           # Play limits "What's new" to 500 characters.
           mkdir -p play-notes && head -c 500 notes.md > play-notes/whatsnew-en-US
 
-      - name: Publish the GitHub Release
+      - name: Publish the Release (APK + AAB)
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.name }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PRE: ${{ steps.version.outputs.prerelease }}
+          SERVER_URL: ${{ github.server_url }}
+          REPO_OWNER: ${{ github.repository_owner }}
         run: |
-          gh release create "${{ steps.version.outputs.tag }}" "hejje-${{ steps.version.outputs.name }}.apk" "hejje-${{ steps.version.outputs.name }}.aab" \
-            --title "Hejje Guruthu ${{ steps.version.outputs.name }}" \
-            --notes-file notes.md \
-            --target "${{ github.sha }}" ${{ steps.version.outputs.prerelease }}
+          HOST="$(echo "$SERVER_URL" | sed -E 's#^https?://([^/]+).*#\1#')"
+          REGISTRY="$( [ "$HOST" = "github.com" ] && echo "ghcr.io" || echo "$HOST" )"
+          OWNER="$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
+          {
+            echo ""
+            echo "### Homelab server Docker image"
+            echo "- Pull: \`docker pull ${REGISTRY}/${OWNER}/hejje-server:${VERSION}\`"
+            echo "- Offline file: \`hejje-server-${VERSION}.tar.gz\` (attached below)"
+          } >> notes.md
+          IS_PRE="$([ -n "$PRE" ] && echo true || echo false)"
+          bash .github/scripts/publish-release.sh "$TAG" "Hejje Guruthu ${VERSION}" notes.md "$IS_PRE" "hejje-${VERSION}.apk" "hejje-${VERSION}.aab"
 
       # Sends the bundle to the Play Store's internal testing track. Labelled test releases
       # (1.2.0-auto) stay on GitHub only. Skipped, not failed, until the Play key is set up:
@@ -221,6 +234,8 @@ jobs:
     with:
       version: ${{ needs.release.outputs.version }}
       prerelease: ${{ needs.release.outputs.is_prerelease == 'true' }}
+      push: true
+      release_tag: ${{ needs.release.outputs.tag }}
     permissions:
-      contents: read
+      contents: write
       packages: write

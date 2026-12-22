@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 40
     outputs:
       version: ${{ steps.version.outputs.name }}
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -147,14 +148,24 @@ jobs:
           } > notes.md
           cat notes.md
 
-      - name: Publish the GitHub pre-release
+      - name: Publish the pre-release (OBD APK)
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.name }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SERVER_URL: ${{ github.server_url }}
+          REPO_OWNER: ${{ github.repository_owner }}
         run: |
-          gh release create "${{ steps.version.outputs.tag }}" "hejje-obd-${{ steps.version.outputs.name }}.apk" \
-            --title "Hejje OBD ${{ steps.version.outputs.name }}" \
-            --notes-file notes.md \
-            --target "${{ github.sha }}" --prerelease
+          HOST="$(echo "$SERVER_URL" | sed -E 's#^https?://([^/]+).*#\1#')"
+          REGISTRY="$( [ "$HOST" = "github.com" ] && echo "ghcr.io" || echo "$HOST" )"
+          OWNER="$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
+          {
+            echo ""
+            echo "### Homelab server Docker image"
+            echo "- Pull: \`docker pull ${REGISTRY}/${OWNER}/hejje-server:${VERSION}\`"
+            echo "- Offline file: \`hejje-server-${VERSION}.tar.gz\` (attached below)"
+          } >> notes.md
+          bash .github/scripts/publish-release.sh "$TAG" "Hejje OBD ${VERSION}" notes.md true "hejje-obd-${VERSION}.apk"
 
       - name: Show the direct APK download
         env:
@@ -172,6 +183,7 @@ jobs:
       version: ${{ needs.release.outputs.version }}
       prerelease: true
       push: true
+      release_tag: ${{ needs.release.outputs.tag }}
     permissions:
-      contents: read
+      contents: write
       packages: write

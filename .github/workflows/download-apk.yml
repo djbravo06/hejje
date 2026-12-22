@@ -91,38 +91,38 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish direct APK download
-        if: github.server_url == 'https://github.com'
         env:
           GH_TOKEN: ${{ github.token }}
           SERVER_URL: ${{ github.server_url }}
+          REPO_OWNER: ${{ github.repository_owner }}
         run: |
-          TAG="debug-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          TAG="preview-${GITHUB_RUN_NUMBER}"
+          HOST="$(echo "$SERVER_URL" | sed -E 's#^https?://([^/]+).*#\1#')"
+          REGISTRY="$( [ "$HOST" = "github.com" ] && echo "ghcr.io" || echo "$HOST" )"
+          OWNER="$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
           cp app/build/outputs/apk/preview/app-preview.apk hejje-debug.apk
-          cat > "$RUNNER_TEMP/apk-notes.md" <<'NOTES'
+          cat > "$RUNNER_TEMP/apk-notes.md" <<NOTES
           Download **hejje-debug.apk** below and open it on your Android phone.
 
           This is a development build (optimised like a release), published without waiting for unit tests or lint.
-          It installs alongside the signed release app. Each build uses a temporary debug
-          signing key; installing a later debug build may require uninstalling the previous
-          debug app first. Export any trips before uninstalling.
+          It installs alongside the signed release app. Each build uses a temporary debug signing key.
 
-          For regular updates that preserve your trips, use the signed Release workflow.
+          ### Homelab server Docker image
+          - Pull: \`docker pull ${REGISTRY}/${OWNER}/hejje-server:preview-${GITHUB_RUN_NUMBER}\`
+          - Offline file: \`hejje-server-preview-${GITHUB_RUN_NUMBER}.tar.gz\` (attached below)
           NOTES
-          gh release create "$TAG" hejje-debug.apk \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "Hejje debug build ${GITHUB_RUN_NUMBER}" \
-            --notes-file "$RUNNER_TEMP/apk-notes.md" \
-            --prerelease
+          bash .github/scripts/publish-release.sh "$TAG" "Hejje preview build ${GITHUB_RUN_NUMBER}" "$RUNNER_TEMP/apk-notes.md" true hejje-debug.apk
           printf 'Download APK: %s/%s/releases/download/%s/hejje-debug.apk\n' \
             "$SERVER_URL" "$GITHUB_REPOSITORY" "$TAG" >> "$GITHUB_STEP_SUMMARY"
 
   server-image:
+    needs: apk
     uses: ./.github/workflows/docker-server.yml
     with:
       version: preview-${{ github.run_number }}
       prerelease: true
       push: true
+      release_tag: preview-${{ github.run_number }}
     permissions:
-      contents: read
+      contents: write
       packages: write
