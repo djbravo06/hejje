@@ -92,11 +92,18 @@ jobs:
       - name: Check Docker availability
         id: docker
         run: |
-          if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+          if ! command -v docker >/dev/null 2>&1; then
+            echo "::warning::Docker CLI is not installed on this runner; skipping image build."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          elif docker info >/tmp/docker-info.log 2>&1; then
+            rm -f /tmp/docker-info.log
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Docker daemon is not available on this runner; skipping image build."
+            echo "::error::Docker daemon is not reachable (DOCKER_HOST=${DOCKER_HOST:-<default socket>}). Output:"
+            cat /tmp/docker-info.log || true
+            rm -f /tmp/docker-info.log
             echo "available=false" >> "$GITHUB_OUTPUT"
+            exit 1
           fi
 
       - if: steps.docker.outputs.available == 'true'
@@ -106,11 +113,26 @@ jobs:
 
       - name: Log in to container registry
         if: steps.docker.outputs.available == 'true' && inputs.push != false
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ steps.meta.outputs.registry }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          REGISTRY: ${{ steps.meta.outputs.registry }}
+          ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_TOKEN: ${{ secrets.PACKAGE_TOKEN }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          REGISTERY_TOKEN: ${{ secrets.REGISTERY_TOKEN }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          if [ "$SERVER_URL" = "https://github.com" ]; then
+            TOK="$GH_TOKEN"
+          else
+            TOK="${PACKAGE_TOKEN:-${REGISTRY_TOKEN:-${REGISTERY_TOKEN:-$GH_TOKEN}}}"
+          fi
+          if [ -z "$TOK" ]; then
+            echo "::error::No registry token available (set PACKAGE_TOKEN or REGISTRY_TOKEN secret)."
+            exit 1
+          fi
+          echo "::add-mask::${TOK}"
+          echo "$TOK" | docker login "$REGISTRY" -u "$ACTOR" --password-stdin
 
       - name: Build and push multi-arch image
         if: steps.docker.outputs.available == 'true'
@@ -120,6 +142,8 @@ jobs:
           file: ./server/Dockerfile
           platforms: ${{ inputs.push != false && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
           push: ${{ inputs.push != false }}
+          provenance: false
+          sbom: false
           tags: ${{ steps.meta.outputs.tags }}
           labels: |
             org.opencontainers.image.title=Hejje Homelab Server
@@ -143,7 +167,7 @@ jobs:
       - name: Attach Docker image tarball to Release
         if: steps.docker.outputs.available == 'true' && inputs.release_tag != ''
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.meta.outputs.version }}
           TAG: ${{ inputs.release_tag }}
           IMAGE: ${{ steps.meta.outputs.image }}
@@ -152,11 +176,8 @@ jobs:
           TAR_GZ="hejje-server-${VERSION}.tar.gz"
           gzip -f "${RUNNER_TEMP}/hejje-server.tar"
           mv "${RUNNER_TEMP}/hejje-server.tar.gz" "$TAR_GZ"
-          cat > "${RUNNER_TEMP}/server-notes.md" <<NOTES
-          Includes the self-hosted Hejje server Docker image:
-          - Registry pull: \`docker pull ${IMAGE}:${VERSION}\`
-          - Offline load: \`docker load -i ${TAR_GZ}\`
-          NOTES
+          printf 'Includes the self-hosted Hejje server Docker image:\n- Registry pull: `docker pull %s:%s`\n- Offline load: `docker load -i %s`\n' \
+            "$IMAGE" "$VERSION" "$TAR_GZ" > "${RUNNER_TEMP}/server-notes.md"
           bash .github/scripts/publish-release.sh "$TAG" "Hejje ${VERSION}" "${RUNNER_TEMP}/server-notes.md" "$IS_PRE" "$TAR_GZ"
 
       - name: Summary

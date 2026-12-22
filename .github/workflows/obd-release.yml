@@ -181,6 +181,7 @@ jobs:
   server-image:
     needs: release
     uses: ./.github/workflows/docker-server.yml
+    secrets: inherit
     with:
       version: ${{ needs.release.outputs.version }}
       prerelease: true

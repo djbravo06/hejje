@@ -112,6 +112,7 @@ jobs:
   server-image:
     needs: apk
     uses: ./.github/workflows/docker-server.yml
+    secrets: inherit
     with:
       version: preview-${{ github.run_number }}
       prerelease: true

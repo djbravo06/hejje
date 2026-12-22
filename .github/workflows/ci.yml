@@ -141,26 +141,57 @@ jobs:
       - name: Build and push Docker image
         env:
           GH_TOKEN: ${{ github.token }}
+          PACKAGE_TOKEN: ${{ secrets.PACKAGE_TOKEN }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          REGISTERY_TOKEN: ${{ secrets.REGISTERY_TOKEN }}
           SERVER_URL: ${{ github.server_url }}
           REPO_OWNER: ${{ github.repository_owner }}
           BRANCH: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
         run: |
-          if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
-            echo "::warning::Docker daemon not available on this runner; skipping image build."
+          if ! command -v docker >/dev/null 2>&1; then
+            echo "::warning::Docker CLI is not installed on this runner; skipping image build."
             exit 0
           fi
+          if ! docker info >/tmp/docker-info.log 2>&1; then
+            echo "::error::Docker daemon is not reachable (DOCKER_HOST=${DOCKER_HOST:-<default socket>}). Output:"
+            cat /tmp/docker-info.log || true
+            rm -f /tmp/docker-info.log
+            exit 1
+          fi
+          rm -f /tmp/docker-info.log
           HOST="$(echo "$SERVER_URL" | sed -E 's#^https?://([^/]+).*#\1#')"
           REGISTRY="$( [ "$HOST" = "github.com" ] && echo "ghcr.io" || echo "$HOST" )"
           OWNER="$(echo "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
           TAG="ci-${GITHUB_RUN_NUMBER}"
           IMAGE="${REGISTRY}/${OWNER}/hejje-server"
-          docker build -t "${IMAGE}:${TAG}" ./server
-          # Push directly to the container registry on Forgejo / GitHub so you can `docker pull` it directly.
-          echo "$GH_TOKEN" | docker login "$REGISTRY" -u "${{ github.actor }}" --password-stdin || true
-          docker push "${IMAGE}:${TAG}" || echo "::warning::Registry push failed (check packages permission)."
+          docker build \
+            --label "org.opencontainers.image.title=Hejje Homelab Server" \
+            --label "org.opencontainers.image.description=Self-hosted multi-device sync server and web dashboard for Hejje Guruthu" \
+            --label "org.opencontainers.image.version=${TAG}" \
+            --label "org.opencontainers.image.source=${SERVER_URL}/${GITHUB_REPOSITORY}" \
+            -t "${IMAGE}:${TAG}" \
+            ./server
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "Pull request build: skipping container registry push."
+            exit 0
+          fi
+          if [ "$SERVER_URL" = "https://github.com" ]; then
+            AUTH_TOKEN="$GH_TOKEN"
+          else
+            AUTH_TOKEN="${PACKAGE_TOKEN:-${REGISTRY_TOKEN:-${REGISTERY_TOKEN:-$GH_TOKEN}}}"
+          fi
+          if [ -z "$AUTH_TOKEN" ]; then
+            echo "::error::No registry token available (set PACKAGE_TOKEN or REGISTRY_TOKEN secret)."
+            exit 1
+          fi
+          echo "::add-mask::${AUTH_TOKEN}"
+          echo "$AUTH_TOKEN" | docker login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
+          docker push "${IMAGE}:${TAG}"
           if [ "$BRANCH" = "main" ]; then
             docker tag "${IMAGE}:${TAG}" "${IMAGE}:latest"
-            docker push "${IMAGE}:latest" || true
+            docker push "${IMAGE}:latest"
           fi
           if [ "$SERVER_URL" != "https://github.com" ]; then
             printf 'CI build #%s from `%s`.\n\n- **Android APK:** `hejje-debug-%s.apk`\n- **Server Docker image:** `docker pull %s:%s`\n' \
