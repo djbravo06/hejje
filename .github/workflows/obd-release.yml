@@ -63,6 +63,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Cache Android SDK (Forgejo)
+        if: github.server_url != 'https://github.com'
+        uses: actions/cache@v4
+        with:
+          path: ~/android-sdk
+          key: ${{ runner.os }}-android-sdk-37-17093898
       - name: Ensure Android SDK is installed
         run: |
           if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME" ]; then
@@ -87,13 +93,24 @@ jobs:
               chmod +x "$SDK/cmdline-tools/latest/bin/"*
               rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-tools-unpack
             fi
-            (yes || true) | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses >/dev/null
-            "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platform-tools" "platforms;android-37"
+            if [ ! -d "$SDK/platforms/android-37" ] || [ ! -d "$SDK/platform-tools" ]; then
+              (yes || true) | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses >/dev/null
+              "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platform-tools" "platforms;android-37"
+            fi
           fi
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+      - name: Cache Gradle packages and wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests and lint
