@@ -154,6 +154,57 @@
     animation: pulse 1.6s ease-in-out infinite;
   }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+  .live-map-wrap {
+    position: relative; width: 100%; height: 320px; border-radius: 14px;
+    border: 1px solid var(--border); overflow: hidden; margin-bottom: 14px;
+    background: var(--card-2);
+    background-image: linear-gradient(var(--border) 1px, transparent 1px),
+                      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 40px 40px;
+    touch-action: none; cursor: grab; user-select: none;
+  }
+  .live-map-wrap.dragging { cursor: grabbing; }
+  .live-map-tiles { position: absolute; inset: 0; pointer-events: none; }
+  .live-map-tiles img {
+    position: absolute; width: 256px; height: 256px;
+    pointer-events: none; user-select: none; -webkit-user-drag: none;
+  }
+  @media (prefers-color-scheme: dark) {
+    .live-map-tiles { filter: invert(0.92) hue-rotate(180deg) brightness(0.92) contrast(0.92); }
+  }
+  .live-map-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .live-map-pins { position: absolute; inset: 0; pointer-events: none; }
+  .live-pin {
+    position: absolute; transform: translate(-50%, -50%);
+    pointer-events: auto; cursor: pointer; display: flex; flex-direction: column;
+    align-items: center; gap: 4px;
+  }
+  .live-pin-dot {
+    width: 14px; height: 14px; border-radius: 50%; background: var(--ok);
+    border: 2.5px solid #fff; box-shadow: 0 0 0 6px var(--ok-soft), 0 2px 8px rgba(0,0,0,0.35);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .live-pin-label {
+    background: var(--card); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 650;
+    white-space: nowrap; box-shadow: var(--shadow);
+  }
+  .live-map-ctrl {
+    position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column;
+    gap: 6px; z-index: 4;
+  }
+  .live-map-ctrl button {
+    background: var(--card); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 9px; padding: 5px 10px; font-size: 12px; font-weight: 650;
+    box-shadow: var(--shadow); min-width: 34px;
+  }
+  .live-map-ctrl button.active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .live-map-attr {
+    position: absolute; bottom: 6px; right: 8px; font-size: 10px;
+    background: var(--card); color: var(--muted); padding: 2px 6px; border-radius: 6px;
+    border: 1px solid var(--border); z-index: 3; opacity: 0.9;
+  }
+  .live-map-attr a { color: var(--muted); text-decoration: none; }
   .obd-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 14px; }
 </style>
 </head>
@@ -265,6 +316,17 @@
         <div class="row between" style="margin-bottom:10px">
           <div class="row" style="gap:8px"><span class="live-dot"></span><h2 style="margin:0">Live drives</h2></div>
           <span class="muted" style="font-size:12px">Auto-refreshes every 5s</span>
+        </div>
+        <div id="liveMapWrap" class="live-map-wrap hidden">
+          <div id="liveMapTiles" class="live-map-tiles"></div>
+          <svg id="liveMapSvg" class="live-map-svg"></svg>
+          <div id="liveMapPins" class="live-map-pins"></div>
+          <div class="live-map-ctrl">
+            <button type="button" id="liveZoomIn" title="Zoom in">+</button>
+            <button type="button" id="liveZoomOut" title="Zoom out">−</button>
+            <button type="button" id="liveFollowBtn" class="active" title="Auto-follow live vehicles">Follow</button>
+          </div>
+          <div class="live-map-attr"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></div>
         </div>
         <div id="liveList" class="vehicle-grid"></div>
       </div>
@@ -877,13 +939,219 @@ function startLivePoll() {
 function stopLivePoll() {
   if (liveTimer) { clearInterval(liveTimer); liveTimer = null; }
 }
+const liveMap = {
+  zoom: 15, lat: 0, lon: 0, ready: false, follow: true,
+  dragging: false, dragX: 0, dragY: 0, dragWX: 0, dragWY: 0,
+  trails: {}, tileEls: {}, lastCars: [], focusId: null,
+};
+function lmLatLonToWorld(lat, lon, z) {
+  const scale = 256 * Math.pow(2, z);
+  const sLat = Math.max(-85.0511, Math.min(85.0511, lat));
+  const rad = sLat * Math.PI / 180;
+  return {
+    x: (lon + 180) / 360 * scale,
+    y: (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * scale,
+  };
+}
+function lmWorldToLatLon(wx, wy, z) {
+  const scale = 256 * Math.pow(2, z);
+  const n = Math.PI - 2 * Math.PI * wy / scale;
+  return {
+    lat: 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))),
+    lon: wx / scale * 360 - 180,
+  };
+}
+function lmFitCars(cars) {
+  if (!cars.length) return;
+  const target = liveMap.focusId ? cars.find(c => c._key === liveMap.focusId) : null;
+  if (target) {
+    liveMap.lat = target.lat; liveMap.lon = target.lon;
+    if (!liveMap.ready) liveMap.zoom = 15;
+    liveMap.ready = true;
+    return;
+  }
+  if (cars.length === 1) {
+    liveMap.lat = cars[0].lat; liveMap.lon = cars[0].lon;
+    if (!liveMap.ready) liveMap.zoom = 15;
+    liveMap.ready = true;
+    return;
+  }
+  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+  cars.forEach(c => {
+    if (c.lat < minLat) minLat = c.lat;
+    if (c.lat > maxLat) maxLat = c.lat;
+    if (c.lon < minLon) minLon = c.lon;
+    if (c.lon > maxLon) maxLon = c.lon;
+  });
+  liveMap.lat = (minLat + maxLat) / 2;
+  liveMap.lon = (minLon + maxLon) / 2;
+  const wrap = $('liveMapWrap');
+  const w = Math.max(200, (wrap.clientWidth || 600) - 90);
+  const h = Math.max(160, (wrap.clientHeight || 320) - 90);
+  let best = 15;
+  for (let z = 16; z >= 3; z--) {
+    const p1 = lmLatLonToWorld(maxLat, minLon, z);
+    const p2 = lmLatLonToWorld(minLat, maxLon, z);
+    if (Math.abs(p2.x - p1.x) <= w && Math.abs(p2.y - p1.y) <= h) { best = z; break; }
+    best = z;
+  }
+  liveMap.zoom = best;
+  liveMap.ready = true;
+}
+function renderLiveMap() {
+  const wrap = $('liveMapWrap');
+  const cars = liveMap.lastCars;
+  if (!cars.length) { wrap.classList.add('hidden'); return; }
+  wrap.classList.remove('hidden');
+  const W = wrap.clientWidth || 600;
+  const H = wrap.clientHeight || 320;
+  const z = liveMap.zoom;
+  const center = lmLatLonToWorld(liveMap.lat, liveMap.lon, z);
+  const left = center.x - W / 2;
+  const top = center.y - H / 2;
+  const maxIdx = Math.pow(2, z);
+  const x0 = Math.floor(left / 256), x1 = Math.floor((left + W) / 256);
+  const y0 = Math.max(0, Math.floor(top / 256)), y1 = Math.min(maxIdx - 1, Math.floor((top + H) / 256));
+  const tilesEl = $('liveMapTiles');
+  const keep = new Set();
+  for (let ty = y0; ty <= y1; ty++) {
+    for (let tx = x0; tx <= x1; tx++) {
+      const wx = ((tx % maxIdx) + maxIdx) % maxIdx;
+      const key = z + '/' + tx + '/' + ty;
+      keep.add(key);
+      let img = liveMap.tileEls[key];
+      if (!img) {
+        img = document.createElement('img');
+        img.alt = '';
+        img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
+        img.src = 'https://tile.openstreetmap.org/' + z + '/' + wx + '/' + ty + '.png';
+        img.onerror = () => { img.style.visibility = 'hidden'; };
+        liveMap.tileEls[key] = img;
+        tilesEl.appendChild(img);
+      }
+      img.style.left = (tx * 256 - left) + 'px';
+      img.style.top = (ty * 256 - top) + 'px';
+    }
+  }
+  Object.keys(liveMap.tileEls).forEach(k => {
+    if (!keep.has(k)) { liveMap.tileEls[k].remove(); delete liveMap.tileEls[k]; }
+  });
+  const svg = $('liveMapSvg');
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+  let paths = '';
+  const colors = ['#2563eb', '#16a34a', '#d97706', '#dc2626', '#7c3aed'];
+  cars.forEach((c, idx) => {
+    const tr = liveMap.trails[c._key] || [];
+    if (tr.length < 2) return;
+    const pts = tr.map(p => {
+      const w = lmLatLonToWorld(p.lat, p.lon, z);
+      return (w.x - left).toFixed(1) + ',' + (w.y - top).toFixed(1);
+    }).join(' ');
+    paths += '<polyline fill="none" stroke="' + colors[idx % colors.length] + '" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.85" points="' + pts + '"/>';
+  });
+  svg.innerHTML = paths;
+  const pins = $('liveMapPins');
+  pins.innerHTML = cars.map((c, idx) => {
+    const w = lmLatLonToWorld(c.lat, c.lon, z);
+    const px = w.x - left, py = w.y - top;
+    const name = c.driverName || c.deviceName || c.vehicleName || 'Car';
+    const spd = fmtSpeed(c.speedMs);
+    const col = colors[idx % colors.length];
+    return '<div class="live-pin" data-key="' + esc(c._key) + '" style="left:' + px.toFixed(1) + 'px;top:' + py.toFixed(1) + 'px">' +
+      '<div class="live-pin-label">' + esc(name) + ' · ' + esc(spd) + '</div>' +
+      '<div class="live-pin-dot" style="background:' + col + '"></div></div>';
+  }).join('');
+  pins.querySelectorAll('.live-pin').forEach(el => {
+    el.onclick = (e) => {
+      e.stopPropagation();
+      liveMap.focusId = el.dataset.key;
+      liveMap.follow = true;
+      $('liveFollowBtn').classList.add('active');
+      lmFitCars(liveMap.lastCars);
+      renderLiveMap();
+    };
+  });
+  $('liveFollowBtn').classList.toggle('active', liveMap.follow);
+}
+function focusLiveCar(key) {
+  liveMap.focusId = key;
+  liveMap.follow = true;
+  if (liveMap.zoom < 15) liveMap.zoom = 15;
+  lmFitCars(liveMap.lastCars);
+  renderLiveMap();
+  $('liveMapWrap').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+(function initLiveMapControls() {
+  const wrap = $('liveMapWrap');
+  $('liveZoomIn').onclick = (e) => { e.stopPropagation(); liveMap.zoom = Math.min(18, liveMap.zoom + 1); renderLiveMap(); };
+  $('liveZoomOut').onclick = (e) => { e.stopPropagation(); liveMap.zoom = Math.max(3, liveMap.zoom - 1); renderLiveMap(); };
+  $('liveFollowBtn').onclick = (e) => {
+    e.stopPropagation();
+    liveMap.follow = true; liveMap.focusId = null;
+    lmFitCars(liveMap.lastCars); renderLiveMap();
+  };
+  wrap.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('.live-map-ctrl') || e.target.closest('.live-pin')) return;
+    liveMap.dragging = true; liveMap.follow = false;
+    wrap.classList.add('dragging');
+    const c = lmLatLonToWorld(liveMap.lat, liveMap.lon, liveMap.zoom);
+    liveMap.dragX = e.clientX; liveMap.dragY = e.clientY;
+    liveMap.dragWX = c.x; liveMap.dragWY = c.y;
+    wrap.setPointerCapture(e.pointerId);
+  });
+  wrap.addEventListener('pointermove', (e) => {
+    if (!liveMap.dragging) return;
+    const dx = e.clientX - liveMap.dragX, dy = e.clientY - liveMap.dragY;
+    const ll = lmWorldToLatLon(liveMap.dragWX - dx, liveMap.dragWY - dy, liveMap.zoom);
+    liveMap.lat = ll.lat; liveMap.lon = ll.lon;
+    renderLiveMap();
+  });
+  const endDrag = () => { liveMap.dragging = false; wrap.classList.remove('dragging'); };
+  wrap.addEventListener('pointerup', endDrag);
+  wrap.addEventListener('pointercancel', endDrag);
+  wrap.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    liveMap.zoom = Math.max(3, Math.min(18, liveMap.zoom + (e.deltaY < 0 ? 1 : -1)));
+    renderLiveMap();
+  }, { passive: false });
+  window.addEventListener('resize', () => { if (!wrap.classList.contains('hidden')) renderLiveMap(); });
+})();
+
 async function loadLive() {
   try {
     const res = await api('/api/live').then(r => r.json());
     const list = res.live || [];
-    if (!list.length) { $('liveCard').classList.add('hidden'); return; }
+    if (!list.length) {
+      $('liveCard').classList.add('hidden');
+      $('liveMapWrap').classList.add('hidden');
+      liveMap.lastCars = [];
+      liveMap.trails = {};
+      liveMap.ready = false;
+      return;
+    }
     $('liveCard').classList.remove('hidden');
+    const cars = [];
+    const activeKeys = new Set();
+    list.forEach(d => {
+      if (typeof d.lat !== 'number' || typeof d.lon !== 'number' || !isFinite(d.lat) || !isFinite(d.lon)) return;
+      const key = String(d.deviceId || d.deviceName || d.driverName || 'car');
+      activeKeys.add(key);
+      const c = Object.assign({}, d, { _key: key });
+      cars.push(c);
+      const tr = liveMap.trails[key] || (liveMap.trails[key] = []);
+      const prev = tr[tr.length - 1];
+      if (!prev || Math.abs(prev.lat - d.lat) > 0.00001 || Math.abs(prev.lon - d.lon) > 0.00001) {
+        tr.push({ lat: d.lat, lon: d.lon });
+        if (tr.length > 200) tr.shift();
+      }
+    });
+    Object.keys(liveMap.trails).forEach(k => { if (!activeKeys.has(k)) delete liveMap.trails[k]; });
+    liveMap.lastCars = cars;
+    if (cars.length && (!liveMap.ready || (liveMap.follow && !liveMap.dragging))) lmFitCars(cars);
+    renderLiveMap();
     $('liveList').innerHTML = list.map(d => {
+      const key = String(d.deviceId || d.deviceName || d.driverName || 'car');
       const title = d.driverName && d.driverName.toLowerCase() !== (d.deviceName || '').toLowerCase()
         ? d.driverName + ' · ' + d.deviceName
         : (d.driverName || d.deviceName || 'Phone');
@@ -897,19 +1165,24 @@ async function loadLive() {
           (d.obd.mil ? '<span class="pill" style="color:var(--danger)">Check engine</span>' : '') +
           '</div>'
         : '';
-      const mapLink = (d.lat != null && d.lon != null)
-        ? '<a class="pill" style="text-decoration:none" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=' + d.lat + '&mlon=' + d.lon + '#map=15/' + d.lat + '/' + d.lon + '">Map ↗</a>'
+      const hasCoord = (typeof d.lat === 'number' && typeof d.lon === 'number' && isFinite(d.lat) && isFinite(d.lon));
+      const mapBtns = hasCoord
+        ? '<div class="row" style="gap:6px"><button type="button" class="secondary sm" data-focus-key="' + esc(key) + '">Locate</button>' +
+          '<a class="pill" style="text-decoration:none" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=' + d.lat + '&mlon=' + d.lon + '#map=15/' + d.lat + '/' + d.lon + '">OSM ↗</a></div>'
         : '';
       return '<div class="vcard" style="cursor:default">' +
         '<div class="vhead"><div class="vicon">' + vehicleSvg(d.vehicleKind) + '</div>' +
         '<div style="flex:1;min-width:0"><div style="font-weight:700">' + esc(title) + '</div>' +
-        '<div class="muted" style="font-size:12px">' + esc(vName) + (d.passenger ? ' · Passenger' : '') + '</div></div>' + mapLink + '</div>' +
+        '<div class="muted" style="font-size:12px">' + esc(vName) + (d.passenger ? ' · Passenger' : '') + '</div></div>' + mapBtns + '</div>' +
         '<div class="vmetrics">' +
         '<div><div class="k">Speed</div><div class="v">' + esc(fmtSpeed(d.speedMs)) + '</div></div>' +
         '<div><div class="k">Distance</div><div class="v">' + esc(fmtDist(d.distanceM)) + '</div></div>' +
         '<div><div class="k">Elapsed</div><div class="v">' + esc(fmtDur(Date.now() - (d.startedAt || Date.now()))) + '</div></div>' +
         '</div>' + obdLine + '</div>';
     }).join('');
+    $('liveList').querySelectorAll('[data-focus-key]').forEach(btn => {
+      btn.onclick = () => focusLiveCar(btn.dataset.focusKey);
+    });
   } catch {}
 }
 
