@@ -35,6 +35,9 @@ import sys
 import tarfile
 import threading
 import time
+import uuid as uuid_mod
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -46,6 +49,9 @@ MAX_FILE_BYTES = 50 * 1024 * 1024   # 50 MiB per file
 MAX_BATCH_BYTES = 64 * 1024 * 1024  # 64 MiB per batch JSON body
 MAX_EVENTS = 500
 LIVE_TTL_MS = 45_000  # Drop live telemetry cards after 45s without a ping
+TRACKER_GAP_MS = 15 * 60_000  # Close an OwnTracks trip after 15 min idle/gap
+GPX_GAP_MS = 90 * 60_000      # Split GPX tracks on gaps > 90 min (matches Hejje Android)
+MAX_GPX_BYTES = 20 * 1024 * 1024
 META_FILE = "meta.json.gz"
 TRIPS_DIR = "trips/"
 SAFE_TRIP_RE = re.compile(r"^trips/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.json\.gz$")
@@ -114,6 +120,252 @@ def _parse_gz_json(raw: bytes) -> dict[str, Any] | None:
         return data if isinstance(data, dict) else None
     except Exception:
         return None
+
+
+def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6_371_000.0
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2.0 * r * math.asin(min(1.0, math.sqrt(a)))
+
+
+def _parse_iso_ms(text: str | None) -> int | None:
+    if not text:
+        return None
+    s = text.strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return int(dt.timestamp() * 1000)
+    except ValueError:
+        return None
+
+
+def _local_tag(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+
+def parse_gpx_tracks(xml_bytes: bytes, gap_ms: int = GPX_GAP_MS) -> list[list[dict[str, Any]]]:
+    """Parse GPX 1.0/1.1 bytes into trip point lists, splitting on gaps > gap_ms."""
+    if len(xml_bytes) > MAX_GPX_BYTES:
+        raise OverflowError("GPX file too large")
+    root = ET.fromstring(xml_bytes)
+    segments: list[list[dict[str, Any]]] = []
+    for elem in root.iter():
+        if _local_tag(elem.tag) != "trkseg":
+            continue
+        pts: list[dict[str, Any]] = []
+        for child in elem:
+            if _local_tag(child.tag) != "trkpt":
+                continue
+            try:
+                lat = float(child.attrib["lat"])
+                lon = float(child.attrib["lon"])
+            except (KeyError, ValueError):
+                continue
+            if not (math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
+                continue
+            alt: float | None = None
+            t_ms: int | None = None
+            speed: float | None = None
+            for sub in child:
+                name = _local_tag(sub.tag)
+                if name == "ele" and sub.text:
+                    try:
+                        av = float(sub.text.strip())
+                        if math.isfinite(av):
+                            alt = av
+                    except ValueError:
+                        pass
+                elif name == "time" and sub.text:
+                    t_ms = _parse_iso_ms(sub.text)
+                elif name == "speed" and sub.text:
+                    try:
+                        sv = float(sub.text.strip())
+                        if math.isfinite(sv) and sv >= 0:
+                            speed = sv
+                    except ValueError:
+                        pass
+            pts.append({"t": t_ms, "lat": lat, "lon": lon, "alt": alt, "speed": speed})
+        if len(pts) >= 2:
+            # Fill missing timestamps sequentially (1s apart) only if whole segment lacks timestamps.
+            if all(p["t"] is None for p in pts):
+                base_t = now_ms() - len(pts) * 1000
+                for idx, p in enumerate(pts):
+                    p["t"] = base_t + idx * 1000
+            else:
+                pts = [p for p in pts if p["t"] is not None]
+            if len(pts) >= 2:
+                pts.sort(key=lambda p: int(p["t"]))
+                segments.append(pts)
+
+    # Fallback: support GPX <rte>/<rtept> if no <trkseg> found
+    if not segments:
+        rte_pts: list[dict[str, Any]] = []
+        for child in root.iter():
+            if _local_tag(child.tag) == "rtept":
+                try:
+                    lat = float(child.attrib["lat"])
+                    lon = float(child.attrib["lon"])
+                    rte_pts.append({"t": None, "lat": lat, "lon": lon, "alt": None, "speed": None})
+                except (KeyError, ValueError):
+                    continue
+        if len(rte_pts) >= 2:
+            base_t = now_ms() - len(rte_pts) * 1000
+            for idx, p in enumerate(rte_pts):
+                p["t"] = base_t + idx * 1000
+            segments.append(rte_pts)
+
+    # Merge/split segments by gap_ms into individual trips
+    all_pts = sorted((p for seg in segments for p in seg), key=lambda p: int(p["t"]))
+    if not all_pts:
+        return []
+    trips: list[list[dict[str, Any]]] = []
+    cur: list[dict[str, Any]] = [all_pts[0]]
+    for p in all_pts[1:]:
+        if int(p["t"]) - int(cur[-1]["t"]) > gap_ms:
+            if len(cur) >= 2:
+                trips.append(cur)
+            cur = [p]
+        else:
+            cur.append(p)
+    if len(cur) >= 2:
+        trips.append(cur)
+    return trips
+
+
+def build_backup_trip_gz(
+    points: list[dict[str, Any]],
+    trip_uuid: str | None = None,
+    note: str = "",
+    tags: list[str] | None = None,
+    vehicle_id: int | None = None,
+    driver_name: str | None = None,
+    driver_device: str | None = None,
+    passenger: bool = False,
+) -> tuple[str, bytes, int, int, float] | None:
+    """Build a Hejje Android-compatible BackupTrip .json.gz from timestamped GPS points.
+
+    Returns (uuid, gzipped_bytes, start_ms, end_ms, distance_m) or None if too short.
+    """
+    pts = sorted(
+        (p for p in points if p.get("t") is not None and math.isfinite(float(p["lat"])) and math.isfinite(float(p["lon"]))),
+        key=lambda p: int(p["t"]),
+    )
+    if len(pts) < 2:
+        return None
+
+    start_ms = int(pts[0]["t"])
+    end_ms = int(pts[-1]["t"])
+    if end_ms <= start_ms:
+        return None
+
+    step_ms = 5000
+    n_win = max(1, math.ceil((end_ms - start_ms) / step_ms))
+    # Cap extremely sparse/long tracks to keep memory bounded
+    if n_win > 200_000:
+        return None
+
+    p_dist = [0.0] * n_win
+    p_moving = [0] * n_win
+    p_vmax = [0.0] * n_win
+    p_alt = [float("nan")] * n_win
+    p_a2 = [0.0] * n_win
+
+    r_lat: list[float] = []
+    r_lon: list[float] = []
+    r_t: list[int] = []
+    r_v: list[float] = []
+    total_dist = 0.0
+    prev_v = 0.0
+
+    for i, p in enumerate(pts):
+        la = float(p["lat"])
+        lo = float(p["lon"])
+        tm = int(p["t"])
+        alt = finite_or_none(p.get("alt"))
+        w = max(0, min(n_win - 1, (tm - start_ms) // step_ms))
+        if alt is not None:
+            p_alt[w] = alt
+
+        v = finite_or_none(p.get("speed"))
+        if i > 0:
+            prev = pts[i - 1]
+            dt_ms = tm - int(prev["t"])
+            d_m = _haversine_m(float(prev["lat"]), float(prev["lon"]), la, lo)
+            if dt_ms > 0:
+                calc_v = d_m / (dt_ms / 1000.0)
+                if calc_v <= 70.0:  # Ignore GPS spikes > 252 km/h
+                    if v is None:
+                        v = calc_v
+                    total_dist += d_m
+                    p_dist[w] += d_m
+                    if v >= 1.4:  # ~5 km/h moving threshold
+                        p_moving[w] = min(step_ms, p_moving[w] + min(dt_ms, step_ms))
+                    if v > p_vmax[w]:
+                        p_vmax[w] = v
+                    accel = (v - prev_v) / (dt_ms / 1000.0)
+                    p_a2[w] += min(accel * accel, 100.0) * (min(dt_ms, step_ms) / 1000.0)
+                    prev_v = v
+                else:
+                    continue
+        if v is None:
+            v = 0.0
+        r_lat.append(round(la, 6))
+        r_lon.append(round(lo, 6))
+        r_t.append(max(0, round((tm - start_ms) / 1000)))
+        r_v.append(round(max(0.0, v), 2))
+
+    if len(r_lat) < 2:
+        return None
+
+    # Thin route line cleanly if huge
+    r_idxs = thin_indices(len(r_lat), 2000)
+    uid = (trip_uuid or str(uuid_mod.uuid4())).strip()
+    backup_trip = {
+        "uuid": uid,
+        "note": note.strip(),
+        "startPlace": None,
+        "endPlace": None,
+        "tags": [str(t).strip() for t in (tags or []) if str(t).strip()],
+        "vehicleId": vehicle_id,
+        "passenger": bool(passenger),
+        "driverName": driver_name.strip() if (driver_name and driver_name.strip()) else None,
+        "driverDevice": driver_device.strip() if (driver_device and driver_device.strip()) else None,
+        "segments": [{
+            "start": start_ms,
+            "end": end_ms,
+            "data": {
+                "route": {
+                    "lat": [r_lat[i] for i in r_idxs],
+                    "lon": [r_lon[i] for i in r_idxs],
+                    "t": [r_t[i] for i in r_idxs],
+                    "v": [r_v[i] for i in r_idxs],
+                },
+                "profile": {
+                    "stepMs": step_ms,
+                    "dist": [round(x, 2) for x in p_dist],
+                    "moving": p_moving,
+                    "vmax": [round(x, 2) for x in p_vmax],
+                    "alt": [round(x, 1) if math.isfinite(x) else float("nan") for x in p_alt],
+                    "a2": [round(x, 3) for x in p_a2],
+                },
+                "events": [],
+                "baro": False,
+            },
+        }],
+    }
+    # Kotlinx HejjeJson has allowSpecialFloatingPointValues = true so NaN in FloatArray is valid!
+    raw = gzip.compress(json.dumps(backup_trip, allow_nan=True, separators=(",", ":")).encode("utf-8"))
+    return uid, raw, start_ms, end_ms, total_dist
 
 
 def parse_meta(raw: bytes) -> dict[str, Any]:
@@ -708,6 +960,22 @@ class HomelabStore:
                 driver_device TEXT,
                 summary_json TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS tracker_points (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                device_id TEXT NOT NULL,
+                device_name TEXT,
+                driver_name TEXT,
+                vehicle_id INTEGER,
+                t INTEGER NOT NULL,
+                lat REAL NOT NULL,
+                lon REAL NOT NULL,
+                alt REAL,
+                speed REAL,
+                acc REAL,
+                UNIQUE(device_id, t)
+            );
+            CREATE INDEX IF NOT EXISTS idx_tracker_device_t ON tracker_points(device_id, t);
             """
         )
         # Upgrade older DBs created before driver_name column existed.
@@ -1080,7 +1348,220 @@ class HomelabStore:
         for k in [k for k, v in self._live.items() if int(v.get("updatedAt") or 0) < cutoff]:
             self._live.pop(k, None)
 
+    def _is_duplicate_window(self, start_ms: int, end_ms: int) -> bool:
+        rows = self._conn.execute("SELECT summary_json FROM trip_index").fetchall()
+        for r in rows:
+            try:
+                t = json.loads(r["summary_json"])
+                ks = int(t.get("startTime") or 0)
+                ke = int(t.get("endTime") or 0)
+            except Exception:
+                continue
+            overlap = min(ke, end_ms) - max(ks, start_ms)
+            shorter = max(1, min(ke - ks, end_ms - start_ms))
+            if overlap > 0.5 * shorter:
+                return True
+        return False
+
+    def import_gpx(
+        self,
+        xml_bytes: bytes,
+        driver_name: str | None = None,
+        driver_device: str | None = None,
+        vehicle_id: int | None = None,
+        tags: list[str] | None = None,
+        note: str = "",
+        device_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Import GPX XML (from iPhone, Android, or web UI) as native Hejje trips."""
+        track_lists = parse_gpx_tracks(xml_bytes)
+        if not track_lists:
+            raise ValueError("No valid GPX track points found")
+        added: list[str] = []
+        duplicates = 0
+        failed = 0
+        with self._lock:
+            for pts in track_lists:
+                built = build_backup_trip_gz(
+                    pts,
+                    note=note,
+                    tags=tags,
+                    vehicle_id=vehicle_id,
+                    driver_name=driver_name,
+                    driver_device=driver_device,
+                )
+                if built is None:
+                    failed += 1
+                    continue
+                uid, raw, s_ms, e_ms, _dist = built
+                if self._is_duplicate_window(s_ms, e_ms):
+                    duplicates += 1
+                    continue
+                self.put_file(
+                    f"{TRIPS_DIR}{uid}.json.gz",
+                    raw,
+                    device_id=device_id,
+                    device_name=driver_device or "GPX Import",
+                    driver_name=driver_name,
+                    record_event=False,
+                )
+                added.append(uid)
+            if added:
+                self._log_event(device_id, driver_name or driver_device or "GPX Import", "import", f"{len(added)} GPX trip(s)")
+                self._conn.commit()
+        return {"ok": True, "added": len(added), "duplicates": duplicates, "failed": failed, "uuids": added}
+
+    def ingest_owntracks(
+        self,
+        payload: dict[str, Any],
+        device_id: str,
+        device_name: str | None = None,
+        driver_name: str | None = None,
+        vehicle_id: int | None = None,
+    ) -> dict[str, Any]:
+        """Accept OwnTracks HTTP location/cmd payloads (supports offline batch replay on iOS & Android)."""
+        clean_id = device_id.strip()[:128] or "owntracks"
+        msg_type = str(payload.get("_type") or "").lower()
+        if msg_type == "cmd" and str(payload.get("action") or "").lower() == "finalize":
+            saved = self.finalize_tracker_device(clean_id)
+            return {"ok": True, "finalized": saved}
+
+        if msg_type != "location":
+            return {"ok": True, "ignored": msg_type or "unknown"}
+
+        try:
+            lat = float(payload["lat"])
+            lon = float(payload["lon"])
+            tst_s = int(payload["tst"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("OwnTracks location requires lat, lon, and tst") from exc
+        if not (math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError("Invalid coordinates")
+
+        t_ms = tst_s * 1000
+        alt = finite_or_none(payload.get("alt"))
+        # OwnTracks 'vel' is km/h
+        vel_kmh = finite_or_none(payload.get("vel"))
+        speed_ms = (vel_kmh / 3.6) if (vel_kmh is not None and vel_kmh >= 0) else None
+        acc = finite_or_none(payload.get("acc"))
+        clean_dev = (device_name or str(payload.get("tid") or clean_id)).strip()[:80]
+        clean_drv = (driver_name or "").strip()[:80] or None
+
+        finalized: list[str] = []
+        with self._lock:
+            # If the new point arrives > TRACKER_GAP_MS after the latest buffered point, finalize the previous drive first.
+            last_row = self._conn.execute(
+                "SELECT MAX(t) AS max_t FROM tracker_points WHERE device_id = ?",
+                (clean_id,),
+            ).fetchone()
+            last_t = int(last_row["max_t"]) if (last_row and last_row["max_t"] is not None) else None
+            if last_t is not None and (t_ms - last_t) > TRACKER_GAP_MS:
+                finalized = self.finalize_tracker_device(clean_id)
+
+            self._conn.execute(
+                "INSERT OR IGNORE INTO tracker_points(device_id, device_name, driver_name, vehicle_id, t, lat, lon, alt, speed, acc) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (clean_id, clean_dev, clean_drv, vehicle_id, t_ms, lat, lon, alt, speed_ms, acc),
+            )
+            self._conn.commit()
+            rows = self._conn.execute(
+                "SELECT t, lat, lon, speed FROM tracker_points WHERE device_id = ? ORDER BY t ASC",
+                (clean_id,),
+            ).fetchall()
+
+        # Update live view when point is recent (< 2 min old) so offline replays don't flash as "live"
+        if abs(now_ms() - t_ms) < 120_000 and rows:
+            dist_m = 0.0
+            for i in range(1, len(rows)):
+                dist_m += _haversine_m(rows[i - 1]["lat"], rows[i - 1]["lon"], rows[i]["lat"], rows[i]["lon"])
+            self.update_live(clean_id, {
+                "active": True,
+                "deviceId": clean_id,
+                "deviceName": clean_dev,
+                "driverName": clean_drv or "",
+                "vehicleId": vehicle_id,
+                "startedAt": int(rows[0]["t"]),
+                "distanceM": dist_m,
+                "speedMs": speed_ms or 0.0,
+                "lat": lat,
+                "lon": lon,
+            })
+
+        return {"ok": True, "buffered": len(rows), "finalized": finalized}
+
+    def finalize_tracker_device(self, device_id: str) -> list[str]:
+        """Convert buffered OwnTracks points for device_id into Hejje trip file(s), splitting on >15 min gaps."""
+        saved: list[str] = []
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT device_name, driver_name, vehicle_id, t, lat, lon, alt, speed "
+                "FROM tracker_points WHERE device_id = ? ORDER BY t ASC",
+                (device_id,),
+            ).fetchall()
+            if not rows:
+                return []
+            self._conn.execute("DELETE FROM tracker_points WHERE device_id = ?", (device_id,))
+            self._conn.commit()
+
+            groups: list[list[sqlite3.Row]] = [[rows[0]]]
+            for r in rows[1:]:
+                if int(r["t"]) - int(groups[-1][-1]["t"]) > TRACKER_GAP_MS:
+                    groups.append([r])
+                else:
+                    groups[-1].append(r)
+
+            for grp in groups:
+                if len(grp) < 2:
+                    continue
+                pts = [{"t": r["t"], "lat": r["lat"], "lon": r["lon"], "alt": r["alt"], "speed": r["speed"]} for r in grp]
+                dev_name = grp[-1]["device_name"] or device_id
+                drv_name = grp[-1]["driver_name"]
+                vid = grp[-1]["vehicle_id"]
+                built = build_backup_trip_gz(
+                    pts,
+                    driver_name=drv_name,
+                    driver_device=dev_name,
+                    vehicle_id=vid,
+                    tags=["OwnTracks"],
+                )
+                if built is None:
+                    continue
+                uid, raw, s_ms, e_ms, dist_m = built
+                if dist_m < 100.0 or self._is_duplicate_window(s_ms, e_ms):
+                    continue
+                self.put_file(
+                    f"{TRIPS_DIR}{uid}.json.gz",
+                    raw,
+                    device_id=device_id,
+                    device_name=dev_name,
+                    driver_name=drv_name,
+                    record_event=False,
+                )
+                saved.append(uid)
+
+            if saved:
+                dev_label = rows[-1]["driver_name"] or rows[-1]["device_name"] or device_id
+                self._log_event(device_id, dev_label, "import", f"{len(saved)} OwnTracks trip(s)")
+                self._conn.commit()
+            self._live.pop(device_id, None)
+        return saved
+
+    def sweep_idle_trackers(self) -> list[str]:
+        """Auto-finalize any OwnTracks device whose latest buffered point is older than TRACKER_GAP_MS."""
+        cutoff = now_ms() - TRACKER_GAP_MS
+        finalized: list[str] = []
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT device_id, MAX(t) AS max_t FROM tracker_points GROUP BY device_id HAVING max_t < ?",
+                (cutoff,),
+            ).fetchall()
+            ids = [r["device_id"] for r in rows]
+        for did in ids:
+            finalized.extend(self.finalize_tracker_device(did))
+        return finalized
+
     def get_live(self) -> list[dict[str, Any]]:
+        self.sweep_idle_trackers()
         with self._lock:
             self._prune_live()
             return sorted(self._live.values(), key=lambda x: int(x.get("updatedAt") or 0), reverse=True)
@@ -1463,6 +1944,13 @@ def make_handler(store: HomelabStore) -> type[BaseHTTPRequestHandler]:
             auth = self.headers.get("Authorization", "")
             if auth.lower().startswith("bearer "):
                 return auth[7:].strip()
+            if auth.lower().startswith("basic "):
+                try:
+                    decoded = base64.b64decode(auth[6:].strip()).decode("utf-8")
+                    user, _, pw = decoded.partition(":")
+                    return pw.strip() if pw else user.strip()
+                except Exception:
+                    return None
             alt = self.headers.get("X-Hejje-Token")
             return alt.strip() if alt else None
 
@@ -1524,6 +2012,26 @@ def make_handler(store: HomelabStore) -> type[BaseHTTPRequestHandler]:
 
             if path == "/" or path == "/index.html":
                 self._send_bytes(HTTPStatus.OK, _load_dashboard_html() or dashboard_bytes, "text/html; charset=utf-8")
+                return
+
+            if path == "/manifest.webmanifest":
+                icon_svg = (
+                    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">'
+                    '<rect width="192" height="192" rx="44" fill="#d95d24"/>'
+                    '<text x="96" y="128" font-family="system-ui,sans-serif" font-size="112" '
+                    'font-weight="800" text-anchor="middle" fill="#ffffff">H</text></svg>'
+                )
+                import urllib.parse as _up
+                manifest = {
+                    "name": store.config.server_name,
+                    "short_name": "Hejje",
+                    "start_url": "/",
+                    "display": "standalone",
+                    "background_color": "#111210",
+                    "theme_color": "#d95d24",
+                    "icons": [{"src": "data:image/svg+xml," + _up.quote(icon_svg), "sizes": "192x192", "type": "image/svg+xml"}],
+                }
+                self._send_bytes(HTTPStatus.OK, json.dumps(manifest).encode("utf-8"), "application/manifest+json; charset=utf-8")
                 return
 
             if path == "/api/health":
@@ -1742,6 +2250,106 @@ def make_handler(store: HomelabStore) -> type[BaseHTTPRequestHandler]:
                     body["driverName"] = drv_name
                 try:
                     self._send_json(HTTPStatus.OK, store.update_live(dev_id, body))
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+
+            if path == "/api/import/gpx":
+                qs = parse_qs(parsed.query)
+                ctype = (self.headers.get("Content-Type") or "").lower()
+                raw = self._read_body(MAX_GPX_BYTES)
+                if raw is None:
+                    return
+                drv_name = (qs.get("driverName") or [None])[0] or (unquote(self.headers["X-Hejje-Driver-Name"]) if "X-Hejje-Driver-Name" in self.headers else None)
+                dev_name = (qs.get("deviceName") or [None])[0] or (unquote(self.headers["X-Hejje-Device-Name"]) if "X-Hejje-Device-Name" in self.headers else None)
+                dev_id = (qs.get("deviceId") or [None])[0] or self.headers.get("X-Hejje-Device-Id")
+                vid_raw = (qs.get("vehicleId") or [None])[0] or self.headers.get("X-Hejje-Vehicle-Id")
+                tags_raw = (qs.get("tags") or [None])[0] or (unquote(self.headers["X-Hejje-Tags"]) if "X-Hejje-Tags" in self.headers else "")
+                note = (qs.get("note") or [None])[0] or (unquote(self.headers["X-Hejje-Note"]) if "X-Hejje-Note" in self.headers else "")
+                tags = [t.strip() for t in tags_raw.split(",") if t.strip()]
+                xml_bytes = raw
+                if "application/json" in ctype:
+                    try:
+                        obj = json.loads(raw.decode("utf-8"))
+                        xml_bytes = str(obj.get("gpx") or "").encode("utf-8")
+                        drv_name = obj.get("driverName") or drv_name
+                        dev_name = obj.get("driverDevice") or obj.get("deviceName") or dev_name
+                        dev_id = obj.get("deviceId") or dev_id
+                        if obj.get("vehicleId") is not None:
+                            vid_raw = str(obj["vehicleId"])
+                        if isinstance(obj.get("tags"), list):
+                            tags = [str(x).strip() for x in obj["tags"] if str(x).strip()]
+                        if obj.get("note") is not None:
+                            note = str(obj["note"])
+                    except Exception as exc:
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"Invalid JSON: {exc}"})
+                        return
+                vid = int(vid_raw) if (vid_raw is not None and re.match(r"^-?\d+$", str(vid_raw))) else None
+                if dev_id and not store.can_accept_device(dev_id):
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "New devices are disabled in server settings"})
+                    return
+                if dev_id:
+                    store.touch_device(dev_id, dev_name or "GPX", drv_name, self.headers.get("X-Hejje-App-Version"), None, mark_sync=True)
+                try:
+                    res = store.import_gpx(xml_bytes, drv_name, dev_name, vid, tags, note, dev_id)
+                    self._send_json(HTTPStatus.OK, res)
+                except OverflowError as exc:
+                    self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": str(exc)})
+                except (ET.ParseError, ValueError) as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+
+            if path == "/api/owntracks/finalize":
+                qs = parse_qs(parsed.query)
+                body = self._read_json(64 * 1024)
+                if body is None:
+                    return
+                dev_id = str(body.get("deviceId") or (qs.get("deviceId") or [None])[0] or self.headers.get("X-Hejje-Device-Id") or "").strip()
+                if not dev_id:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Missing deviceId"})
+                    return
+                saved = store.finalize_tracker_device(dev_id)
+                self._send_json(HTTPStatus.OK, {"ok": True, "finalized": saved})
+                return
+
+            if path == "/api/owntracks":
+                qs = parse_qs(parsed.query)
+                body = self._read_json(256 * 1024)
+                if body is None:
+                    return
+                # OwnTracks sends X-Limit-U / X-Limit-D headers on HTTP mode too!
+                ot_user = self.headers.get("X-Limit-U")
+                ot_dev = self.headers.get("X-Limit-D")
+                dev_id = str(
+                    (qs.get("deviceId") or [None])[0]
+                    or self.headers.get("X-Hejje-Device-Id")
+                    or (f"{ot_user}-{ot_dev}" if (ot_user and ot_dev) else (ot_dev or ot_user or ""))
+                    or body.get("tid")
+                    or "owntracks"
+                ).strip()
+                if not store.can_accept_device(dev_id):
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "New devices are disabled in server settings"})
+                    return
+                drv_name = (
+                    (qs.get("driverName") or [None])[0]
+                    or (unquote(self.headers["X-Hejje-Driver-Name"]) if "X-Hejje-Driver-Name" in self.headers else None)
+                    or ot_user
+                )
+                dev_name = (
+                    (qs.get("deviceName") or [None])[0]
+                    or (unquote(self.headers["X-Hejje-Device-Name"]) if "X-Hejje-Device-Name" in self.headers else None)
+                    or ot_dev
+                    or body.get("tid")
+                    or dev_id
+                )
+                vid_raw = (qs.get("vehicleId") or [None])[0] or self.headers.get("X-Hejje-Vehicle-Id")
+                vid = int(vid_raw) if (vid_raw is not None and re.match(r"^-?\d+$", str(vid_raw))) else None
+                store.touch_device(dev_id, dev_name, drv_name, "OwnTracks", None, mark_sync=True)
+                try:
+                    res = store.ingest_owntracks(body, dev_id, dev_name, drv_name, vid)
+                    ua = (self.headers.get("User-Agent") or "").lower()
+                    reply = [] if "owntracks" in ua else res
+                    self._send_bytes(HTTPStatus.OK, json.dumps(reply).encode("utf-8"), "application/json; charset=utf-8")
                 except ValueError as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                 return

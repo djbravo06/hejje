@@ -78,6 +78,37 @@ Everything lives in `data/`:
 
 You can also click **Download archive** in the web dashboard (**Files & Settings**) to grab a `.tar.gz` snapshot.
 
+## iPhone & Android GPX / OwnTracks support
+
+In addition to the native Hejje Android app sync, the server accepts drives from **any** iPhone or Android tracker:
+
+### Web app on iPhone (PWA)
+Open `http://<your-server-ip>:8420` (or your Tailscale/HTTPS URL) in Safari, optionally check **Remember token on this device**, then tap **Share → Add to Home Screen**. It opens fullscreen like an app.
+
+### OwnTracks (iOS & Android — with offline garage buffering)
+OwnTracks automatically queues points locally on the phone when you lose signal (underground garage, tunnel, rural roads) and uploads them in order with their original timestamps once back online:
+
+1. Install **OwnTracks** from the App Store (iPhone) or Play Store (Android).
+2. Set Mode to **HTTP**.
+3. Set **URL** to:
+   ```
+   http://<your-server-ip>:8420/api/owntracks?driverName=YourName&deviceName=iPhone&vehicleId=1
+   ```
+4. Turn on **Authentication** and enter your server access token as the **Password** (any username works, e.g. `hejje`).
+5. Drives auto-finalize into normal Hejje trips after 15 minutes parked (or immediately via `POST /api/owntracks/finalize`).
+
+### GPX upload (iOS, Android, or Web UI)
+Upload `.gpx` tracks from **Files & settings → Import GPX** in the web dashboard, or directly via HTTP:
+
+```sh
+curl -X POST "http://<your-server-ip>:8420/api/import/gpx?driverName=Arjun&deviceName=iPhone&vehicleId=1" \
+  -H "Authorization: Bearer <TOKEN>" \
+  -H "Content-Type: application/gpx+xml" \
+  --data-binary @drive.gpx
+```
+
+Imported trips are saved in native Hejje format (`trips/<uuid>.json.gz`) and sync straight to every connected Android phone too.
+
 ## Running tests
 
 ```sh

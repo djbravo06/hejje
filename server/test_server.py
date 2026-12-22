@@ -341,6 +341,94 @@ class HejjeServerTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(raw)["live"], [])
 
+    def test_pwa_manifest_and_gpx_import(self) -> None:
+        code, hdrs, raw = self._req("GET", "/manifest.webmanifest", token="")
+        self.assertEqual(code, 200)
+        self.assertIn("manifest+json", hdrs.get("Content-Type", ""))
+        manifest = json.loads(raw)
+        self.assertEqual(manifest["display"], "standalone")
+
+        gpx_xml = """<?xml version="1.0" encoding="UTF-8"?>
+        <gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+          <trk><name>Morning Drive</name><trkseg>
+            <trkpt lat="12.9716" lon="77.5946"><ele>920</ele><time>2026-01-01T08:00:00Z</time></trkpt>
+            <trkpt lat="12.9760" lon="77.5990"><ele>925</ele><time>2026-01-01T08:01:00Z</time></trkpt>
+            <trkpt lat="12.9810" lon="77.6040"><ele>930</ele><time>2026-01-01T08:02:00Z</time></trkpt>
+          </trkseg></trk>
+        </gpx>""".encode("utf-8")
+
+        code, _, raw = self._req(
+            "POST",
+            "/api/import/gpx?driverName=Arjun&deviceName=iPhone%2015&vehicleId=1&tags=Commute",
+            body=gpx_xml,
+            headers={"Content-Type": "application/gpx+xml"},
+        )
+        self.assertEqual(code, 200)
+        res = json.loads(raw)
+        self.assertEqual(res["added"], 1)
+        self.assertEqual(res["duplicates"], 0)
+        uid = res["uuids"][0]
+
+        # Re-importing the exact same GPX is detected as a duplicate
+        code, _, raw2 = self._req(
+            "POST", "/api/import/gpx", body=gpx_xml, headers={"Content-Type": "application/gpx+xml"},
+        )
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(raw2)["duplicates"], 1)
+
+        # Verify trip appears in browse API with driver & phone attribution
+        code, _, raw3 = self._req("GET", f"/api/data/trips/{uid}")
+        self.assertEqual(code, 200)
+        detail = json.loads(raw3)
+        self.assertEqual(detail["driverName"], "Arjun")
+        self.assertEqual(detail["driverDevice"], "iPhone 15")
+        self.assertGreater(detail["distanceM"], 1000.0)
+        self.assertEqual(len(detail["route"]), 3)
+
+    def test_owntracks_basic_auth_offline_replay_and_finalize(self) -> None:
+        basic = base64.b64encode(f"hejje:{self.token}".encode()).decode()
+        headers = {
+            "Authorization": f"Basic {basic}",
+            "Content-Type": "application/json",
+            "User-Agent": "OwnTracks/iOS",
+        }
+        # Simulate offline garage points arriving out of order + one duplicate retry
+        t0 = 1700000000
+        points = [
+            {"_type": "location", "lat": 12.9716, "lon": 77.5946, "tst": t0, "vel": 18, "alt": 910, "tid": "AR"},
+            {"_type": "location", "lat": 12.9810, "lon": 77.6040, "tst": t0 + 120, "vel": 42, "alt": 920, "tid": "AR"},
+            {"_type": "location", "lat": 12.9760, "lon": 77.5990, "tst": t0 + 60, "vel": 35, "alt": 915, "tid": "AR"},
+            {"_type": "location", "lat": 12.9760, "lon": 77.5990, "tst": t0 + 60, "vel": 35, "alt": 915, "tid": "AR"},
+        ]
+        for pt in points:
+            code, _, raw = self._req(
+                "POST",
+                "/api/owntracks?driverName=Arjun&deviceName=iPhone%2015&vehicleId=1",
+                body=json.dumps(pt).encode(),
+                token="",
+                headers=headers,
+            )
+            self.assertEqual(code, 200)
+            self.assertEqual(json.loads(raw), [])
+
+        # Finalize the buffered drive
+        code, _, raw = self._req(
+            "POST",
+            "/api/owntracks/finalize",
+            body=json.dumps({"deviceId": "AR"}).encode(),
+        )
+        self.assertEqual(code, 200)
+        finalized = json.loads(raw)["finalized"]
+        self.assertEqual(len(finalized), 1)
+
+        code, _, raw = self._req("GET", f"/api/data/trips/{finalized[0]}")
+        self.assertEqual(code, 200)
+        detail = json.loads(raw)
+        self.assertEqual(detail["driverName"], "Arjun")
+        self.assertEqual(detail["driverDevice"], "iPhone 15")
+        self.assertEqual(len(detail["route"]), 3)
+        self.assertIn("OwnTracks", detail["tags"])
+
     def test_put_get_delete_sha_and_traversal(self) -> None:
         payload = self._sample_trip("t1", 1700000000000, 1, "Arjun", "Pixel", "A", "B", [])
         sha = server.blob_sha(payload)

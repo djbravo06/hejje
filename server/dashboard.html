@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#d95d24">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hejje">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='40' fill='%23d95d24'/%3E%3Ctext x='90' y='122' font-family='system-ui,sans-serif' font-size='108' font-weight='800' text-anchor='middle' fill='%23fff'%3EH%3C/text%3E%3C/svg%3E">
 <title>Hejje Server</title>
 <style>
   :root {
@@ -217,6 +224,10 @@
       <div class="field">
         <input type="password" id="loginToken" placeholder="Access token" autocomplete="current-password" required>
       </div>
+      <label class="row" style="margin-bottom:14px; cursor:pointer; font-size:14px">
+        <input type="checkbox" id="rememberToken">
+        <span>Remember token on this device</span>
+      </label>
       <button type="submit" style="width:100%">Unlock dashboard</button>
       <div class="err hidden" id="loginErr"></div>
     </form>
@@ -346,6 +357,39 @@
         </form>
       </div>
       <div class="card">
+        <h2>Import GPX drive (iPhone / Android)</h2>
+        <p class="muted" style="margin-top:0;font-size:13px">Upload a <code>.gpx</code> track from any GPS app. It is converted into a standard Hejje trip so both Android phones and this dashboard can browse it.</p>
+        <form id="gpxForm">
+          <div class="filters" style="grid-template-columns: 1fr 1fr">
+            <div class="field" style="margin:0">
+              <label class="flabel" for="gpxFile">GPX file</label>
+              <input type="file" id="gpxFile" accept=".gpx,application/gpx+xml,application/xml,text/xml" required style="padding:7px">
+            </div>
+            <div class="field" style="margin:0">
+              <label class="flabel" for="gpxVehicle">Vehicle</label>
+              <select id="gpxVehicle"><option value="">Default vehicle</option></select>
+            </div>
+          </div>
+          <div class="filters" style="grid-template-columns: 1fr 1fr; margin-top:10px">
+            <div class="field" style="margin:0">
+              <label class="flabel" for="gpxDriver">Driver name</label>
+              <input type="text" id="gpxDriver" placeholder="e.g. Arjun or Dad">
+            </div>
+            <div class="field" style="margin:0">
+              <label class="flabel" for="gpxDevice">Phone name</label>
+              <input type="text" id="gpxDevice" placeholder="e.g. iPhone 15">
+            </div>
+          </div>
+          <div class="field" style="margin-top:10px">
+            <label class="flabel" for="gpxTags">Tags (comma-separated, optional)</label>
+            <input type="text" id="gpxTags" placeholder="e.g. Road trip, Commute">
+          </div>
+          <button type="submit">Import GPX</button>
+          <div class="okmsg hidden" id="gpxOk"></div>
+          <div class="err hidden" id="gpxErr"></div>
+        </form>
+      </div>
+      <div class="card">
         <div class="row between" style="margin-bottom:10px">
           <h2 style="margin:0">Stored backup files</h2>
           <button class="secondary sm" id="exportBtn2">Download .tar.gz archive</button>
@@ -449,8 +493,15 @@ function speedColor(v, maxV) {
   return 'hsl(' + Math.round(hue) + ', 72%, 46%)';
 }
 
+function getToken() { return sessionStorage.getItem(KEY) || localStorage.getItem(KEY) || ''; }
+function setToken(tok, remember) {
+  sessionStorage.setItem(KEY, tok);
+  if (remember) localStorage.setItem(KEY, tok); else localStorage.removeItem(KEY);
+}
+function clearToken() { sessionStorage.removeItem(KEY); localStorage.removeItem(KEY); }
+
 async function api(path, opts = {}) {
-  const token = sessionStorage.getItem(KEY) || '';
+  const token = getToken();
   const headers = Object.assign({ 'Authorization': 'Bearer ' + token }, opts.headers || {});
   const res = await fetch(path, Object.assign({}, opts, { headers }));
   if (!res.ok) {
@@ -587,6 +638,11 @@ async function loadAll() {
   fv.innerHTML = '<option value="">All vehicles</option>' +
     summary.vehicles.map(v => '<option value="' + v.id + '">' + esc(v.name || v.kind) + ' (' + v.tripCount + ')</option>').join('');
   fv.value = prevV;
+
+  const gv = $('gpxVehicle'), prevG = gv.value;
+  gv.innerHTML = '<option value="">Default vehicle</option>' +
+    summary.vehicles.map(v => '<option value="' + v.id + '">' + esc(v.name || v.kind) + '</option>').join('');
+  gv.value = prevG;
 
   const fd = $('fDriver'), prevD = fd.value;
   fd.innerHTML = '<option value="">All drivers</option>' +
@@ -903,14 +959,46 @@ $('loginForm').onsubmit = async e => {
   e.preventDefault();
   $('loginErr').classList.add('hidden');
   const tok = $('loginToken').value.trim();
-  sessionStorage.setItem(KEY, tok);
+  const remember = $('rememberToken').checked;
+  setToken(tok, remember);
   try {
     await loadAll();
     startLivePoll();
   } catch (err) {
-    sessionStorage.removeItem(KEY);
+    clearToken();
     $('loginErr').textContent = err.message;
     $('loginErr').classList.remove('hidden');
+  }
+};
+
+// GPX Import wiring
+$('gpxForm').onsubmit = async e => {
+  e.preventDefault();
+  $('gpxOk').classList.add('hidden');
+  $('gpxErr').classList.add('hidden');
+  const file = $('gpxFile').files && $('gpxFile').files[0];
+  if (!file) return;
+  try {
+    const xml = await file.text();
+    const payload = {
+      gpx: xml,
+      driverName: $('gpxDriver').value.trim(),
+      driverDevice: $('gpxDevice').value.trim(),
+      tags: $('gpxTags').value.split(',').map(x => x.trim()).filter(Boolean),
+    };
+    if ($('gpxVehicle').value) payload.vehicleId = Number($('gpxVehicle').value);
+    const res = await api('/api/import/gpx', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then(r => r.json());
+    $('gpxOk').textContent = 'Imported ' + res.added + ' trip(s)' + (res.duplicates ? ' (' + res.duplicates + ' duplicate skipped)' : '') + '.';
+    $('gpxOk').classList.remove('hidden');
+    $('gpxFile').value = '';
+    await loadAll();
+  } catch (err) {
+    $('gpxErr').textContent = err.message;
+    $('gpxErr').classList.remove('hidden');
   }
 };
 
@@ -929,7 +1017,7 @@ $('settingsForm').onsubmit = async e => {
   if (newToken) body.newToken = newToken;
   try {
     await api('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    if (newToken) sessionStorage.setItem(KEY, newToken);
+    if (newToken) setToken(newToken, !!localStorage.getItem(KEY));
     $('cfgNewToken').value = '';
     $('settingsOk').textContent = 'Settings saved.';
     $('settingsOk').classList.remove('hidden');
@@ -945,7 +1033,7 @@ $('exportBtn').onclick = () => downloadWithToken('/api/export', 'hejje-server-ba
 $('exportBtn2').onclick = () => downloadWithToken('/api/export', 'hejje-server-backup.tar.gz').catch(e => alert(e.message));
 $('lockBtn').onclick = () => {
   stopLivePoll();
-  sessionStorage.removeItem(KEY);
+  clearToken();
   $('loginToken').value = '';
   showOnly('loginView');
 };
@@ -960,8 +1048,8 @@ $('lockBtn').onclick = () => {
       return;
     }
     $('loginTitle').textContent = info.serverName || 'Hejje Homelab';
-    if (sessionStorage.getItem(KEY)) {
-      try { await loadAll(); startLivePoll(); return; } catch { sessionStorage.removeItem(KEY); }
+    if (getToken()) {
+      try { await loadAll(); startLivePoll(); return; } catch { clearToken(); }
     }
     showOnly('loginView');
   } catch {
