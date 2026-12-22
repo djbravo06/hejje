@@ -136,7 +136,7 @@ jobs:
           echo "GRADLE_CMD=$GRADLE_BIN" >> "$GITHUB_ENV"
 
       - name: Unit tests and lint
-        run: "$GRADLE_CMD" testDebugUnitTest lintDebug
+        run: '"$GRADLE_CMD" testDebugUnitTest lintDebug'
 
       - name: Build the signed Hejje OBD APK
         env:
