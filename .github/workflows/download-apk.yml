@@ -72,6 +72,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: ${{ github.server_url != 'https://github.com' }}
       - name: Build installable preview APK (optimised, debug-signed)
         run: ./gradlew assemblePreview --stacktrace
       - name: Keep a copy in Actions

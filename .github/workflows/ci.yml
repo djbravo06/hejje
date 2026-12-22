@@ -77,6 +77,8 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-disabled: ${{ github.server_url != 'https://github.com' }}
       - name: Build debug APK
         run: ./gradlew assembleDebug --stacktrace
       - name: Upload installable APK
