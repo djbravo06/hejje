@@ -197,16 +197,27 @@ jobs:
             exit 0
           fi
           if [ "$SERVER_URL" = "https://github.com" ]; then
-            AUTH_TOKEN="$GH_TOKEN"
+            echo "::add-mask::${GH_TOKEN}"
+            echo "$GH_TOKEN" | docker login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
           else
-            AUTH_TOKEN="${PACKAGE_TOKEN:-${REGISTRY_TOKEN:-${REGISTERY_TOKEN:-$GH_TOKEN}}}"
+            LOGGED_IN=false
+            for NAME in REGISTRY_TOKEN REGISTERY_TOKEN PACKAGE_TOKEN GH_TOKEN; do
+              VAL="${!NAME:-}"
+              if [ -z "$VAL" ]; then continue; fi
+              echo "::add-mask::${VAL}"
+              if echo "$VAL" | docker login "$REGISTRY" -u "${{ github.actor }}" --password-stdin >/dev/null 2>&1; then
+                echo "Logged in to ${REGISTRY} using ${NAME}."
+                LOGGED_IN=true
+                break
+              else
+                echo "::warning::docker login to ${REGISTRY} failed with ${NAME}; trying next token..."
+              fi
+            done
+            if [ "$LOGGED_IN" != "true" ]; then
+              echo "::error::Could not log in to ${REGISTRY} with any available token (REGISTRY_TOKEN, REGISTERY_TOKEN, PACKAGE_TOKEN, GH_TOKEN)."
+              exit 1
+            fi
           fi
-          if [ -z "$AUTH_TOKEN" ]; then
-            echo "::error::No registry token available (set PACKAGE_TOKEN or REGISTRY_TOKEN secret)."
-            exit 1
-          fi
-          echo "::add-mask::${AUTH_TOKEN}"
-          echo "$AUTH_TOKEN" | docker login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
           docker push "${IMAGE}:${TAG}"
           if [ "$BRANCH" = "main" ]; then
             docker tag "${IMAGE}:${TAG}" "${IMAGE}:latest"

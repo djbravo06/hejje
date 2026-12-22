@@ -123,16 +123,27 @@ jobs:
           SERVER_URL: ${{ github.server_url }}
         run: |
           if [ "$SERVER_URL" = "https://github.com" ]; then
-            TOK="$GH_TOKEN"
+            echo "::add-mask::${GH_TOKEN}"
+            echo "$GH_TOKEN" | docker login "$REGISTRY" -u "$ACTOR" --password-stdin
           else
-            TOK="${PACKAGE_TOKEN:-${REGISTRY_TOKEN:-${REGISTERY_TOKEN:-$GH_TOKEN}}}"
+            LOGGED_IN=false
+            for NAME in REGISTRY_TOKEN REGISTERY_TOKEN PACKAGE_TOKEN GH_TOKEN; do
+              VAL="${!NAME:-}"
+              if [ -z "$VAL" ]; then continue; fi
+              echo "::add-mask::${VAL}"
+              if echo "$VAL" | docker login "$REGISTRY" -u "$ACTOR" --password-stdin >/dev/null 2>&1; then
+                echo "Logged in to ${REGISTRY} using ${NAME}."
+                LOGGED_IN=true
+                break
+              else
+                echo "::warning::docker login to ${REGISTRY} failed with ${NAME}; trying next token..."
+              fi
+            done
+            if [ "$LOGGED_IN" != "true" ]; then
+              echo "::error::Could not log in to ${REGISTRY} with any available token (REGISTRY_TOKEN, REGISTERY_TOKEN, PACKAGE_TOKEN, GH_TOKEN)."
+              exit 1
+            fi
           fi
-          if [ -z "$TOK" ]; then
-            echo "::error::No registry token available (set PACKAGE_TOKEN or REGISTRY_TOKEN secret)."
-            exit 1
-          fi
-          echo "::add-mask::${TOK}"
-          echo "$TOK" | docker login "$REGISTRY" -u "$ACTOR" --password-stdin
 
       - name: Build and push multi-arch image
         if: steps.docker.outputs.available == 'true'
