@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -88,12 +88,14 @@ jobs:
           retention-days: 14
       - name: Upload installable APK (Forgejo)
         if: github.server_url != 'https://github.com'
-        uses: actions/upload-artifact@v3
-        with:
-          name: hejje-debug-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk hejje-debug.apk
+          printf 'Latest CI debug APK from `%s` (run #%s).\n' "${GITHUB_SHA::7}" "${GITHUB_RUN_NUMBER}" > "$RUNNER_TEMP/ci-notes.md"
+          bash .github/scripts/publish-release.sh "ci-latest" "CI Latest Debug Build" "$RUNNER_TEMP/ci-notes.md" true hejje-debug.apk
+          printf 'Download APK: %s/%s/releases/download/ci-latest/hejje-debug.apk\n' "$SERVER_URL" "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"
       - name: Unit tests and lint
         run: ./gradlew testDebugUnitTest lintDebug --stacktrace
       - name: Upload reports if something failed
@@ -107,13 +109,16 @@ jobs:
           retention-days: 7
       - name: Upload reports if something failed (Forgejo)
         if: failure() && github.server_url != 'https://github.com'
-        uses: actions/upload-artifact@v3
-        with:
-          name: reports
-          path: |
-            app/build/reports
-            app/build/test-results
-          retention-days: 7
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -d app/build/reports ] || [ -d app/build/test-results ]; then
+            tar -czf ci-reports.tar.gz app/build/reports app/build/test-results 2>/dev/null || true
+            if [ -f ci-reports.tar.gz ]; then
+              printf 'CI reports from `%s` (run #%s).\n' "${GITHUB_SHA::7}" "${GITHUB_RUN_NUMBER}" > "$RUNNER_TEMP/ci-notes.md"
+              bash .github/scripts/publish-release.sh "ci-latest" "CI Latest Debug Build" "$RUNNER_TEMP/ci-notes.md" true ci-reports.tar.gz || true
+            fi
+          fi
 
   server:
     name: Homelab server (tests & Docker image)

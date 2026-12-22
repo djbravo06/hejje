@@ -74,14 +74,10 @@ jobs:
           path: hejje-release.keystore
           retention-days: 1
           if-no-files-found: error
-      - name: Offer the backup copy (available for 1 day, Forgejo)
+      - name: Backup note (Forgejo)
         if: github.server_url != 'https://github.com'
-        uses: actions/upload-artifact@v3
-        with:
-          name: hejje-signing-key-backup
-          path: hejje-release.keystore
-          retention-days: 1
-          if-no-files-found: error
+        run: |
+          echo "::warning::Artifact upload@v3/v4 is skipped on Forgejo; run this workflow on GitHub or generate the keystore locally with keytool."
 
       - name: Show the backup and next step
         env:

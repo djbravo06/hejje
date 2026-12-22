@@ -131,11 +131,9 @@ jobs:
           retention-days: 7
       - name: Keep the test results when a test fails (Forgejo)
         if: failure() && github.server_url != 'https://github.com'
-        uses: actions/upload-artifact@v3
-        with:
-          name: test-results
-          path: app/build/test-results/testDebugUnitTest/
-          retention-days: 7
+        run: |
+          echo "::warning::Test failed on Forgejo. Check the unit test output above."
+          ls -la app/build/test-results/testDebugUnitTest/ 2>/dev/null || true
 
       - name: Build the signed release APK and Play bundle
         env:
