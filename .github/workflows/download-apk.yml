@@ -74,8 +74,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-disabled: ${{ github.server_url != 'https://github.com' }}
+      - name: Ensure Gradle distribution is downloaded (curl with retries)
+        run: |
+          DIST_URL="$(grep '^distributionUrl=' gradle/wrapper/gradle-wrapper.properties | cut -d= -f2- | sed 's/\\:/:/g')"
+          DIST_NAME="$(basename "$DIST_URL" .zip)"
+          CACHE_DIR="$HOME/.gradle/wrapper/dists-curl/${DIST_NAME}"
+          GRADLE_BIN="$(find "$CACHE_DIR" "$HOME/.gradle/wrapper/dists" -path "*/${DIST_NAME}*/bin/gradle" -type f 2>/dev/null | head -n1 || true)"
+          if [ -z "$GRADLE_BIN" ]; then
+            echo "Pre-fetching ${DIST_URL} with curl..."
+            mkdir -p "$CACHE_DIR"
+            curl -fSL --connect-timeout 15 --max-time 180 --retry 5 --retry-delay 2 --retry-all-errors \
+              -o "$RUNNER_TEMP/gradle-dist.zip" "$DIST_URL"
+            python3 -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" \
+              "$RUNNER_TEMP/gradle-dist.zip" "$CACHE_DIR"
+            rm -f "$RUNNER_TEMP/gradle-dist.zip"
+            GRADLE_BIN="$(find "$CACHE_DIR" -path "*/bin/gradle" -type f | head -n1)"
+            chmod +x "$GRADLE_BIN"
+          fi
+          echo "Using Gradle: $GRADLE_BIN"
+          echo "GRADLE_CMD=$GRADLE_BIN" >> "$GITHUB_ENV"
       - name: Build installable preview APK (optimised, debug-signed)
-        run: ./gradlew assemblePreview --stacktrace
+        run: "$GRADLE_CMD" assemblePreview --stacktrace
       - name: Keep a copy in Actions
         if: github.server_url == 'https://github.com'
         uses: actions/upload-artifact@v4

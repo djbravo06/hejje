@@ -80,6 +80,9 @@ android {
     // The exported database schemas let tests check every upgrade against the real old versions.
     // Debug builds only: release and preview APKs do not contain them.
     sourceSets.getByName("debug").assets.directories.add("$projectDir/schemas")
+    tasks.matching { it.name == "mergeDebugAssets" }.configureEach {
+        dependsOn("kspDebugKotlin")
+    }
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
